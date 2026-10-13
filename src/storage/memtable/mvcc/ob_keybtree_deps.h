@@ -67,8 +67,14 @@ public:
   bool try_wrlock(const uint16_t uid) {
     bool lock_succ = true;
     while (!ATOMIC_BCAS(&writer_id_, 0, uid)) {
-      if (1 == (ATOMIC_LOAD(&read_ref_) & 0x1)) {
-        // sched_yield();
+      uint32_t lock = ATOMIC_LOAD(&lock_);
+      if (0 == lock) {
+        PAUSE();
+      } else if (1 == (lock & 0x1)) {
+        do {
+          PAUSE();
+          lock = ATOMIC_LOAD(&lock_);
+        } while (0 != (lock >> 16) && 1 == (lock & 0x1));
       } else {
         lock_succ = false;
         break;
@@ -560,7 +566,7 @@ public:
                                      BtreeVal &val,
                                      BtreeNode *&new_root);
 private:
-  int insert_into_node(BtreeNode *old_node, int pos, BtreeKey key, BtreeVal val, BtreeNode *&new_node_1, BtreeNode *&new_node_2);
+  int insert_into_node(BtreeNode *old_node, int pos, BtreeKey key, BtreeVal &val, BtreeNode *&new_node_1, BtreeNode *&new_node_2);
   // judge whether it's wrlocked
   bool is_hold_wrlock(BtreeNode *node) { return !node->is_hold_wrlock(0); }
   int try_wrlock(BtreeNode *node);

@@ -669,28 +669,34 @@ int WriteHandle<BtreeKey, BtreeVal>::insert_or_get_and_split_upward(
 }
 
 template<typename BtreeKey, typename BtreeVal>
-int WriteHandle<BtreeKey, BtreeVal>::insert_into_node(BtreeNode *old_node, int pos, BtreeKey key, BtreeVal val, BtreeNode *&new_node_1, BtreeNode *&new_node_2)
+int WriteHandle<BtreeKey, BtreeVal>::insert_into_node(BtreeNode *old_node, int pos, BtreeKey key, BtreeVal &val, BtreeNode *&new_node_1, BtreeNode *&new_node_2)
 {
   int ret = OB_SUCCESS;
-  int tmp_pos = -1;
   int count = 0;
-  BtreeNode * tmp_node = nullptr;
+  bool is_found = false;
   new_node_2 = nullptr;
   if (OB_ISNULL(old_node)) {
     ret = OB_INVALID_ARGUMENT;
   } else if (OB_FAIL(try_wrlock(old_node))) {
     // do nothing
   } else if ((count = old_node->size()) != this->index_.size()) {
-    // another thread has finished a insert, we should retry.
-    ret = OB_EAGAIN;
-  } else if (pos < 0
-             || old_node->is_overflow(1, &this->index_)) {
+    if (OB_FAIL(old_node->find_pos(this->get_comp(), key, is_found, pos, &this->index_))) {
+      // do nothing
+    } else if (is_found) {
+      ret = OB_ENTRY_EXIST;
+      val = old_node->get_val(pos, &this->index_);
+    } else {
+      count = this->index_.size();
+    }
+  }
+  if (OB_SUCC(ret) && (pos < 0
+             || old_node->is_overflow(1, &this->index_))) {
     // if father node needs to be updated, we can't append directly because of the possibility of failure of updating father node.
     BtreeKey dummy_key;
     ret = split_child(old_node, pos, pos < 0 ? dummy_key : old_node->get_key(pos, &this->index_),
                       pos < 0 ? nullptr : old_node->get_val(pos, &this->index_),
                       key, val, new_node_1, new_node_2);
-  } else {
+  } else if (OB_SUCC(ret)) {
     old_node->set_spin();
     old_node->set_key_value(count, key, val);
     old_node->get_index().free_insert(pos + 1, count);
