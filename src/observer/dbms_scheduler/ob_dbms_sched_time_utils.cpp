@@ -299,12 +299,13 @@ int ObDBMSSchedTimeUtil::freq_interval_to_ts(int64_t &repeat_interval_ts)
     freq_num = 7 * 24 * 60 * 60;
   }
 
-  if (INT64_MAX < interval_num_ * freq_num * 1000000LL) { //溢出处理
+  const int64_t usecs_per_period = freq_num * 1000000LL;
+  if (usecs_per_period > 0 && interval_num_ > INT64_MAX / usecs_per_period) { //溢出处理
     repeat_interval_ts = 0;
     ret = OB_ERR_UNEXPECTED;
     LOG_ERROR("overflow", K(ret), K(interval_num_), K(freq_num));
   } else {
-    repeat_interval_ts = interval_num_ * freq_num * 1000000LL;
+    repeat_interval_ts = interval_num_ * usecs_per_period;
   }
   return ret;
 }
