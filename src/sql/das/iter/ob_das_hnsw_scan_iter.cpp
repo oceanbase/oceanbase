@@ -3779,8 +3779,11 @@ int ObDASHNSWScanIter::set_vector_query_condition(ObVectorQueryConditions &query
     uint64_t ob_hnsw_ef_search = 0;
     if (OB_SUCC(ret) && OB_FAIL(get_ob_hnsw_ef_search(ob_hnsw_ef_search))) {
       LOG_WARN("failed to get ob hnsw ef search", K(ret), K(ob_hnsw_ef_search));
-    } else if (OB_FALSE_IT(query_cond.ef_search_ = ob_hnsw_ef_search)) {
     } else {
+      query_cond.ef_search_ = ob_hnsw_ef_search;
+      if (ObVectorIndexUtil::is_hnsw_index_type(vec_aux_ctdef_->algorithm_type_)) {
+        query_cond.n_candidate_ = vec_aux_ctdef_->vec_query_param_.is_set_ef_search_ ? ob_hnsw_ef_search : 0;
+      }
       uint64_t real_limit = limit_param_.limit_ + limit_param_.offset_;
       // if selectivity_ == 1 means there is no filter
       if (is_hnsw_bq() || is_ipivf()) {

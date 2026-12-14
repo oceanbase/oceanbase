@@ -6,6 +6,7 @@
 #define USING_LOG_PREFIX SHARE
 
 #include "ob_plugin_vector_index_adaptor.h"
+#include "ob_vector_index_distance_prune.h"
 #include "storage/ob_storage_rpc.h"
 #include "storage/access/ob_table_scan_iterator.h"
 #include "share/vector_index/ob_vector_index_util.h"
@@ -4494,9 +4495,65 @@ int ObPluginVectorIndexAdaptor::vsag_query_vids(ObVectorQueryAdaptorResultContex
   }
 
   const int total_segment_cnt = static_cast<int>(ctx->segments_.count());
+  ObVectorIndexAlgorithmType algo_type = get_snap_index_type();
+  if (algo_type == VIAT_MAX) {
+    algo_type = type_;
+  }
+  const bool can_distance_prune =
+      OB_SUCC(ret)
+      && total_segment_cnt > 1
+      && !is_sparse_vector
+      && !ctx->is_prefilter_valid()
+      && !query_cond->is_post_with_filter_
+      && query_cond->distance_threshold_ == FLT_MAX
+      && algo_type != VIAT_HNSW_BQ;
+
+  ObTopKDistanceBound dist_bound;
+  int64_t total_vec_cnt = 0;
+  float fast_dk = FLT_MAX;
+  bool has_fast_dk = false;
+  if (can_distance_prune) {
+    ObSEArray<int64_t, 8> seg_vec_cnts;
+    for (int64_t i = 0; OB_SUCC(ret) && i < total_segment_cnt; ++i) {
+      int64_t seg_vec_cnt = 0;
+      int tmp_ret = ctx->segments_.at(i)->handle_->get_index_number(seg_vec_cnt);
+      if (OB_SUCCESS != tmp_ret || seg_vec_cnt < 0) {
+        seg_vec_cnt = 0;
+      }
+      total_vec_cnt += seg_vec_cnt;
+      if (OB_FAIL(seg_vec_cnts.push_back(seg_vec_cnt))) {
+        LOG_WARN("push back seg_vec_cnt fail", K(ret));
+      }
+    }
+    // Sort segments in descending order of vector count (Base-first) so we obtain a tight
+    // Top-K distance bound d_k before searching smaller incremental segments.
+    if (OB_SUCC(ret)) {
+      for (int64_t i = 1; i < total_segment_cnt; ++i) {
+        ObVectorIndexSegmentQuerier *key_seg = ctx->segments_.at(i);
+        const int64_t key_cnt = seg_vec_cnts.at(i);
+        int64_t j = i - 1;
+        while (j >= 0 && seg_vec_cnts.at(j) < key_cnt) {
+          ctx->segments_.at(j + 1) = ctx->segments_.at(j);
+          seg_vec_cnts.at(j + 1) = seg_vec_cnts.at(j);
+          --j;
+        }
+        ctx->segments_.at(j + 1) = key_seg;
+        seg_vec_cnts.at(j + 1) = key_cnt;
+      }
+    }
+  }
+
+  handler.total_vec_cnt_ = total_vec_cnt;
+  handler.enable_distance_pruning_ = OB_SUCC(ret) && can_distance_prune;
   for (int64_t i = 0; OB_SUCC(ret) && i < total_segment_cnt; ++i) {
     ObVectorIndexSegmentQuerier* segment_querier = ctx->segments_.at(i);
     handler.segment_querier_ = segment_querier;
+    // Exact d_k upper bound: can_distance_prune excludes VIAT_HNSW_BQ and is_post_with_filter_,
+    // so sort_merge_delta_and_snap_vids merges directly on segment distances without FP32 rerank.
+    handler.prune_distance_bound_ =
+        handler.enable_distance_pruning_
+        ? (has_fast_dk ? fast_dk : dist_bound.get_bound())
+        : FLT_MAX;
     ObVsagQueryResult *res = nullptr;
     if (nullptr != segment_querier->filter_) {
       segment_querier->filter_->segment_handle_ = segment_querier->handle_;
@@ -4506,8 +4563,32 @@ int ObPluginVectorIndexAdaptor::vsag_query_vids(ObVectorQueryAdaptorResultContex
       LOG_WARN("alloc fail", K(ret), "size", sizeof(ObVsagQueryResult));
     } else if (OB_FAIL(handler.knn_search(*res, total_segment_cnt))) {
       LOG_WARN("knn search snap fail", K(ret));
-    } else if (res->total_ > 0 && OB_FAIL(result_list.push_back(res))) {
-      LOG_WARN("push back snap data fail", K(ret), KPC(res));
+    } else if (res->total_ > 0) {
+      if (handler.enable_distance_pruning_ && !has_fast_dk) {
+        const int64_t q_limit = static_cast<int64_t>(query_cond->query_limit_);
+        if (!dist_bound.is_inited() && q_limit > 0 && OB_NOT_NULL(res->distances_) && res->total_ >= q_limit) {
+          // O(1) Base-full fast path: a single segment already returned K distinct valid vids
+          // sorted ascending by distance, so res->distances_[K - 1] is a valid lossless upper bound
+          // on global d_k without building a K-sized ObHashSet + max-heap.
+          fast_dk = res->distances_[q_limit - 1];
+          has_fast_dk = true;
+        } else {
+          int tmp_ret = OB_SUCCESS;
+          if (!dist_bound.is_inited()) {
+            tmp_ret = dist_bound.init(ctx->tmp_allocator_, q_limit);
+          }
+          if (OB_SUCCESS == tmp_ret) {
+            tmp_ret = dist_bound.update_from_segment(res->vids_, res->distances_, res->total_);
+          }
+          if (OB_SUCCESS != tmp_ret) {
+            LOG_WARN("update dist_bound failed, disable pruning for remaining segments", K(tmp_ret));
+            handler.enable_distance_pruning_ = false;
+          }
+        }
+      }
+      if (OB_FAIL(result_list.push_back(res))) {
+        LOG_WARN("push back snap data fail", K(ret), KPC(res));
+      }
     }
   }
 

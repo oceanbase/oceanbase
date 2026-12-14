@@ -1362,6 +1362,12 @@ int get_index_type(VectorIndexPtr &index_handler)
   return hnsw->get_index_type();
 }
 
+int64_t get_hnsw_ef_construction(VectorIndexPtr index_handler)
+{
+  const auto *hnsw = static_cast<const HnswIndexHandler *>(index_handler);
+  return hnsw == nullptr ? 0 : hnsw->get_ef_construction();
+}
+
 int get_index_number(VectorIndexPtr &index_handler, int64_t &size)
 {
   int ret = OB_SUCCESS;

@@ -6,6 +6,8 @@
 #define USING_LOG_PREFIX LIB
 
 #include <gtest/gtest.h>
+#include <algorithm>
+#include <cmath>
 #include <iostream>
 #include <fstream>
 #include <sstream>
