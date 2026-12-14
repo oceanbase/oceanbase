@@ -472,7 +472,11 @@ int ObPluginVectorIndexHelper::driect_merge_delta_and_snap_vids(
     }
     actual_cnt = res_num;
   } else {
-    const int64_t hashset_size = 32;
+    int64_t total_cnt = 0;
+    for (int64_t i = 0; i < results.count(); ++i) {
+      total_cnt += results.at(i)->total_;
+    }
+    const int64_t hashset_size = OB_MAX(static_cast<int64_t>(32), OB_MIN(total_cnt * 2, static_cast<int64_t>(1 << 18)));
     common::hash::ObHashSet<int64_t, common::hash::NoPthreadDefendMode> vid_hash_set;
     if (OB_FAIL(vid_hash_set.create(hashset_size))){
       LOG_WARN("fail to create vid hashset id set failed", KR(ret), K(hashset_size));
@@ -538,7 +542,7 @@ int ObPluginVectorIndexHelper::sort_merge_delta_and_snap_vids(
     }
     actual_cnt = res_num;
   } else {
-    const int64_t hashset_size = 32;
+    const int64_t hashset_size = OB_MAX(static_cast<int64_t>(32), OB_MIN(total * 2, static_cast<int64_t>(1 << 18)));
     common::hash::ObHashSet<int64_t, common::hash::NoPthreadDefendMode> vid_hash_set;
     if (OB_FAIL(vid_hash_set.create(hashset_size))) {
       LOG_WARN("fail to create vid hashset id set failed", KR(ret), K(hashset_size));

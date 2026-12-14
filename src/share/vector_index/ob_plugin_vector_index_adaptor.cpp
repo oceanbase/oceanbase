@@ -4432,8 +4432,17 @@ int ObPluginVectorIndexAdaptor::vsag_query_vids(ObVectorQueryAdaptorResultContex
         ret = OB_ERR_UNEXPECTED;
         LOG_WARN("segment handle is invalid", K(ret), K(i), K(seg_meta), KPC(this));
       } else if (seg_meta.seg_type_ == ObVectorIndexSegmentType::INCR_MERGE) {
+        ObHnswBitmapFilter *seg_filter = base_filter;
+        if (!is_pre_filter && OB_NOT_NULL(seg_filter)) {
+          int64_t seg_max_vid = 0;
+          int64_t seg_min_vid = INT64_MAX;
+          seg_meta.segment_handle_->get_read_bound_vid(seg_max_vid, seg_min_vid);
+          if (!seg_filter->has_overlap_with_vid_range(seg_min_vid, seg_max_vid)) {
+            seg_filter = nullptr;
+          }
+        }
         if (OB_FAIL(ctx->add_segment_querier(
-            seg_meta.segment_handle_, false/*is_incr*/, base_filter, is_pre_filter/*reverse_filter*/))) {
+            seg_meta.segment_handle_, false/*is_incr*/, seg_filter, is_pre_filter/*reverse_filter*/))) {
           LOG_WARN("add frozen segment querier fail", K(ret));
         }
       } else if (OB_FAIL(ctx->add_segment_querier(
@@ -4446,10 +4455,41 @@ int ObPluginVectorIndexAdaptor::vsag_query_vids(ObVectorQueryAdaptorResultContex
       if (! seg_meta.segment_handle_.is_valid()) {
         ret = OB_ERR_UNEXPECTED;
         LOG_WARN("segment handle is invalid", K(ret), K(i), K(seg_meta), KPC(this));
-      } else if (OB_FAIL(ctx->add_segment_querier(
-          seg_meta.segment_handle_, false/*is_incr*/, base_filter, is_pre_filter/*reverse_filter*/))) {
-        LOG_WARN("add frozen segment querier fail", K(ret));
+      } else {
+        ObHnswBitmapFilter *seg_filter = base_filter;
+        if (!is_pre_filter && OB_NOT_NULL(seg_filter)) {
+          int64_t seg_max_vid = 0;
+          int64_t seg_min_vid = INT64_MAX;
+          seg_meta.segment_handle_->get_read_bound_vid(seg_max_vid, seg_min_vid);
+          if (!seg_filter->has_overlap_with_vid_range(seg_min_vid, seg_max_vid)) {
+            seg_filter = nullptr;
+          }
+        }
+        if (OB_FAIL(ctx->add_segment_querier(
+            seg_meta.segment_handle_, false/*is_incr*/, seg_filter, is_pre_filter/*reverse_filter*/))) {
+          LOG_WARN("add frozen segment querier fail", K(ret));
+        }
       }
+    }
+  }
+
+  if (OB_SUCC(ret) && !is_sparse_vector && !ctx->is_prefilter_valid() && !query_cond->is_post_with_filter_) {
+    bool use_ifilter = false;
+    bool use_dfilter = false;
+    for (int64_t i = 0; i < ctx->segments_.count(); ++i) {
+      ObHnswBitmapFilter *f = ctx->segments_.at(i)->filter_;
+      if (f == ctx->ifilter_) {
+        use_ifilter = true;
+      } else if (f == ctx->dfilter_) {
+        use_dfilter = true;
+      }
+    }
+    const int64_t search_budget = OB_MAX(query_cond->ef_search_, static_cast<int64_t>(query_cond->query_limit_));
+    if (use_ifilter && OB_NOT_NULL(ctx->ifilter_)) {
+      ctx->ifilter_->try_convert_roaring_to_byte_array(search_budget);
+    }
+    if (use_dfilter && OB_NOT_NULL(ctx->dfilter_)) {
+      ctx->dfilter_->try_convert_roaring_to_byte_array(search_budget);
     }
   }
 
@@ -5737,6 +5777,114 @@ void ObHnswBitmapFilter::reset()
   extra_buffer_ = nullptr;
   tmp_objs_ = nullptr;
   extra_in_rowkey_idxs_ = nullptr;
+  min_id_ = ~uint64_t(0);
+  max_id_ = 0;
+}
+
+void ObHnswBitmapFilter::get_fast_filter_desc(obvsag::FastFilterDesc &desc) const
+{
+  if (type_ == FilterType::BYTE_ARRAY && OB_NOT_NULL(bitmap_)) {
+    desc.type_ = obvsag::FastFilterType::BYTE_ARRAY;
+    desc.base_ = base_;
+    desc.capacity_ = capacity_;
+    desc.byte_array_ = bitmap_;
+  } else if (type_ == FilterType::ROARING_BITMAP && OB_NOT_NULL(roaring_bitmap_)) {
+    desc.type_ = obvsag::FastFilterType::ROARING_BITMAP;
+    desc.min_id_ = min_id_;
+    desc.max_id_ = max_id_;
+    desc.roaring_bitmap_ = roaring_bitmap_;
+  } else {
+    desc.type_ = obvsag::FastFilterType::FALLBACK;
+  }
+}
+
+bool ObHnswBitmapFilter::has_overlap_with_vid_range(
+    const int64_t seg_min_vid, const int64_t seg_max_vid) const
+{
+  if (seg_min_vid > seg_max_vid || seg_min_vid < 0) {
+    return true;
+  }
+  const uint64_t umin = static_cast<uint64_t>(seg_min_vid);
+  const uint64_t umax = static_cast<uint64_t>(seg_max_vid);
+  if (type_ == FilterType::ROARING_BITMAP) {
+    if (OB_ISNULL(roaring_bitmap_) || min_id_ > max_id_) {
+      return false;
+    } else if (max_id_ < umin || min_id_ > umax) {
+      return false;
+    } else if (umax == ~uint64_t(0)) {
+      return roaring::api::roaring64_bitmap_range_cardinality(roaring_bitmap_, umin, umax) > 0
+             || roaring::api::roaring64_bitmap_contains(roaring_bitmap_, umax);
+    } else {
+      return roaring::api::roaring64_bitmap_range_cardinality(roaring_bitmap_, umin, umax + 1) > 0;
+    }
+  } else if (type_ == FilterType::BYTE_ARRAY) {
+    if (OB_ISNULL(bitmap_) || capacity_ == 0) {
+      return false;
+    } else if (min_id_ <= max_id_ && (max_id_ < umin || min_id_ > umax)) {
+      return false;
+    } else if (base_ > umax || (base_ + capacity_) <= umin) {
+      return false;
+    }
+    return true;
+  }
+  return true;
+}
+
+void ObHnswBitmapFilter::try_convert_roaring_to_byte_array(const int64_t search_budget)
+{
+  int ret = OB_SUCCESS;
+  if (type_ != FilterType::ROARING_BITMAP
+      || OB_ISNULL(roaring_bitmap_)
+      || min_id_ > max_id_
+      || max_id_ > static_cast<uint64_t>(INT64_MAX)) {
+    // not a non-empty non-negative roaring bitmap
+  } else {
+    const uint64_t diff = max_id_ - min_id_;
+    if (diff >= DENSE_BITSET_MAX_SPAN) {
+      // span too large, keep roaring bitmap
+    } else if (diff >= DENSE_BITSET_ALWAYS_CONVERT_SPAN && search_budget < DENSE_BITSET_MIN_SEARCH_K) {
+      // small search budget and medium/large span, keep roaring bitmap
+    } else {
+      const uint64_t cap = ((diff + 1 + 7) / 8) * 8;
+      const uint64_t byte_len = cap / 8;
+      tmp_alloc_.reuse();
+      uint8_t *buf = static_cast<uint8_t *>(tmp_alloc_.alloc(byte_len));
+      if (OB_ISNULL(buf)) {
+        LOG_WARN("alloc dense bitset failed, fallback to roaring bitmap", K(byte_len), K(min_id_), K(max_id_));
+      } else {
+        MEMSET(buf, 0, byte_len);
+        // Keep ObMallocHookAttrGuard alive across both create and free:
+        // ob_rb_memory_mgr dispatches roaring_malloc/roaring_free to ob_malloc/ob_free
+        // vs ObRbMemMgr (ObVSliceAlloc) based on the thread-local "VIB*" label.
+        lib::ObMallocHookAttrGuard malloc_guard(lib::ObMemAttr(tenant_id_, "VIBitmapADPR"));
+        roaring::api::roaring64_iterator_t *it = nullptr;
+        ROARING_TRY_CATCH(it = roaring::api::roaring64_iterator_create(roaring_bitmap_));
+        if (OB_FAIL(ret) || OB_ISNULL(it)) {
+          LOG_WARN("create roaring64 iterator failed, fallback to roaring bitmap", K(ret));
+          if (OB_NOT_NULL(it)) {
+            roaring::api::roaring64_iterator_free(it);
+          }
+        } else {
+          const uint64_t base_v = min_id_;
+          uint64_t cnt = 0;
+          while (roaring::api::roaring64_iterator_has_value(it)) {
+            const uint64_t val = roaring::api::roaring64_iterator_value(it);
+            const uint64_t idx = val - base_v;
+            buf[idx >> 3] |= static_cast<uint8_t>(1U << (idx & 7));
+            ++cnt;
+            roaring::api::roaring64_iterator_advance(it);
+          }
+          roaring::api::roaring64_iterator_free(it);
+          type_ = FilterType::BYTE_ARRAY;
+          base_ = base_v;
+          capacity_ = cap;
+          valid_cnt_ = cnt;
+          bitmap_ = buf;
+          is_external_bitmap_ = true;
+        }
+      }
+    }
+  }
 }
 
 bool ObHnswBitmapFilter::test(int64_t id)
@@ -5744,10 +5892,13 @@ bool ObHnswBitmapFilter::test(int64_t id)
   int ret = OB_SUCCESS;
   bool bret = false;
   if (type_ == FilterType::ROARING_BITMAP) {
-    bret = roaring::api::roaring64_bitmap_contains(roaring_bitmap_, id);
+    const uint64_t uid = static_cast<uint64_t>(id);
+    if (uid >= min_id_ && uid <= max_id_) {
+      bret = roaring::api::roaring64_bitmap_contains(roaring_bitmap_, uid);
+    }
   } else if (type_ == FilterType::BYTE_ARRAY) {
-    if (id >= base_ && id - base_ < capacity_) {
-      int64_t real_idx = id - base_;
+    if (id >= 0 && static_cast<uint64_t>(id) >= base_ && static_cast<uint64_t>(id) - base_ < capacity_) {
+      uint64_t real_idx = static_cast<uint64_t>(id) - base_;
       bret = ((bitmap_[real_idx >> 3] & (0x1 << (real_idx & 0x7))));
     }
   } else if (type_ == FilterType::SIMPLE_RANGE) {
@@ -5929,6 +6080,13 @@ int ObHnswBitmapFilter::upgrade_to_roaring_bitmap()
       allocator_->free(bitmap_);
     }
     roaring_bitmap_ = new_bitmap;
+    if (OB_NOT_NULL(new_bitmap) && roaring::api::roaring64_bitmap_get_cardinality(new_bitmap) > 0) {
+      min_id_ = roaring::api::roaring64_bitmap_minimum(new_bitmap);
+      max_id_ = roaring::api::roaring64_bitmap_maximum(new_bitmap);
+    } else {
+      min_id_ = ~uint64_t(0);
+      max_id_ = 0;
+    }
   }
   return ret;
 }
@@ -5947,6 +6105,15 @@ int ObHnswBitmapFilter::add(int64_t id)
   if (OB_FAIL(ret)) {
   } else if (type_ == FilterType::ROARING_BITMAP) {
     ROARING_TRY_CATCH(roaring::api::roaring64_bitmap_add(roaring_bitmap_, id));
+    if (OB_SUCC(ret)) {
+      const uint64_t uid = static_cast<uint64_t>(id);
+      if (uid < min_id_) {
+        min_id_ = uid;
+      }
+      if (uid > max_id_) {
+        max_id_ = uid;
+      }
+    }
   } else if (type_ == FilterType::BYTE_ARRAY) {
     int64_t real_idx = id - base_;
     bitmap_[real_idx >> 3] |= uint8_t(0x1 << (real_idx & 0x7));

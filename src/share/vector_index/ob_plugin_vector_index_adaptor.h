@@ -162,6 +162,9 @@ class ObHnswBitmapFilter : public obvsag::FilterInterface
 {
 public:
   static const uint64_t NORMAL_BITMAP_MAX_SIZE = 10000000;
+  static const uint64_t DENSE_BITSET_MAX_SPAN = 16 * 1024 * 1024;
+  static const uint64_t DENSE_BITSET_ALWAYS_CONVERT_SPAN = 65536;
+  static const int64_t DENSE_BITSET_MIN_SEARCH_K = 256;
   enum FilterType {
     BYTE_ARRAY = 0,
     ROARING_BITMAP = 1,
@@ -188,7 +191,9 @@ public:
                extra_buffer_(nullptr),
                tmp_objs_(nullptr),
                extra_in_rowkey_idxs_(nullptr),
-               valid_vid_(nullptr) {}
+               valid_vid_(nullptr),
+               min_id_(~uint64_t(0)),
+               max_id_(0) {}
   ~ObHnswBitmapFilter() {}
   void reset();
   int init(const int64_t &min, const int64_t &max, bool is_sparse_vector_index = false);
@@ -201,6 +206,9 @@ public:
   bool is_range_filter() { return type_ == FilterType::SIMPLE_RANGE; }
   bool test(int64_t id) override;
   bool test(const char* data) override;
+  void get_fast_filter_desc(obvsag::FastFilterDesc &desc) const override;
+  bool has_overlap_with_vid_range(const int64_t seg_min_vid, const int64_t seg_max_vid) const;
+  void try_convert_roaring_to_byte_array(const int64_t search_budget);
   int add(int64_t id);
   int get_valid_cnt();
   float get_valid_ratio(int64_t total_cnt);
@@ -221,10 +229,19 @@ public:
     tmp_objs_ = filter.tmp_objs_;
     extra_in_rowkey_idxs_ = filter.extra_in_rowkey_idxs_;
     valid_vid_ = filter.valid_vid_;
+    min_id_ = filter.min_id_;
+    max_id_ = filter.max_id_;
   }
   void set_roaring_bitmap(roaring::api::roaring64_bitmap_t *bitmap) {
     type_ = FilterType::ROARING_BITMAP;
     roaring_bitmap_ = bitmap;
+    if (OB_NOT_NULL(bitmap) && roaring::api::roaring64_bitmap_get_cardinality(bitmap) > 0) {
+      min_id_ = roaring::api::roaring64_bitmap_minimum(bitmap);
+      max_id_ = roaring::api::roaring64_bitmap_maximum(bitmap);
+    } else {
+      min_id_ = ~uint64_t(0);
+      max_id_ = 0;
+    }
   }
   bool is_empty() {
     return type_ == FilterType::ROARING_BITMAP &&
@@ -256,6 +273,8 @@ public:
   ObObj *tmp_objs_;
   const ObIArray<int64_t> *extra_in_rowkey_idxs_;
   ObVecIdxVidArray *valid_vid_; // for sparse vector index
+  uint64_t min_id_;
+  uint64_t max_id_;
 };
 
 class ObVsagSearchAlloc : public vsag::Allocator

@@ -10,6 +10,7 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <vector>
 #include "lib/vector/ob_vector_util.h"
 #include "lib/utility/ob_macro_utils.h"
 #include "lib/oblog/ob_log.h"
@@ -1305,6 +1306,219 @@ TEST_F(TestVsagAdaptor, test_hgraph_bq)
   }
   obvsag::delete_index(index_handler);
   default_allocator.Deallocate(test_ptr);
+  ASSERT_EQ(0, default_allocator.total_);
+}
+
+class TestFastRoaringFilter : public obvsag::FilterInterface
+{
+public:
+  explicit TestFastRoaringFilter(roaring::api::roaring64_bitmap_t *bitmap)
+      : bitmap_(bitmap), min_id_(~uint64_t(0)), max_id_(0)
+  {
+    if (bitmap_ != nullptr && roaring::api::roaring64_bitmap_get_cardinality(bitmap_) > 0) {
+      min_id_ = roaring::api::roaring64_bitmap_minimum(bitmap_);
+      max_id_ = roaring::api::roaring64_bitmap_maximum(bitmap_);
+    }
+  }
+  bool test(int64_t id) override { return roaring::api::roaring64_bitmap_contains(bitmap_, static_cast<uint64_t>(id)); }
+  bool test(const char *data) override { (void)data; return true; }
+  void get_fast_filter_desc(obvsag::FastFilterDesc &desc) const override
+  {
+    desc.type_ = obvsag::FastFilterType::ROARING_BITMAP;
+    desc.min_id_ = min_id_;
+    desc.max_id_ = max_id_;
+    desc.roaring_bitmap_ = bitmap_;
+  }
+private:
+  roaring::api::roaring64_bitmap_t *bitmap_;
+  uint64_t min_id_;
+  uint64_t max_id_;
+};
+
+class TestFastDenseBitsetFilter : public obvsag::FilterInterface
+{
+public:
+  TestFastDenseBitsetFilter(const uint8_t *byte_array, uint64_t base, uint64_t capacity)
+      : byte_array_(byte_array), base_(base), capacity_(capacity) {}
+  bool test(int64_t id) override
+  {
+    if (id < 0 || static_cast<uint64_t>(id) < base_) {
+      return false;
+    }
+    const uint64_t idx = static_cast<uint64_t>(id) - base_;
+    if (idx >= capacity_) {
+      return false;
+    }
+    return (byte_array_[idx >> 3] & static_cast<uint8_t>(1U << (idx & 7))) != 0;
+  }
+  bool test(const char *data) override { (void)data; return true; }
+  void get_fast_filter_desc(obvsag::FastFilterDesc &desc) const override
+  {
+    desc.type_ = obvsag::FastFilterType::BYTE_ARRAY;
+    desc.base_ = base_;
+    desc.capacity_ = capacity_;
+    desc.byte_array_ = byte_array_;
+  }
+private:
+  const uint8_t *byte_array_;
+  uint64_t base_;
+  uint64_t capacity_;
+};
+
+TEST_F(TestVsagAdaptor, test_fast_filter_equivalence)
+{
+  ASSERT_TRUE(obvsag::is_init());
+  obvsag::VectorIndexPtr index_handler = nullptr;
+  const int dim = 32;
+  const int max_degree = 16;
+  const int ef_search = 100;
+  const int ef_construction = 100;
+  const int num_vectors = 2000;
+  const int64_t vid_base = 100;
+  const int64_t topk = 50;
+  DefaultVsagAllocator default_allocator;
+  const char *const METRIC_L2 = "l2";
+  const char *const DATATYPE_FLOAT32 = "float32";
+
+  ASSERT_EQ(0, obvsag::create_index(index_handler,
+                                    obvsag::HNSW_SQ_TYPE,
+                                    DATATYPE_FLOAT32,
+                                    METRIC_L2,
+                                    dim,
+                                    max_degree,
+                                    ef_construction,
+                                    ef_search,
+                                    &default_allocator));
+
+  std::vector<int64_t> ids(num_vectors);
+  std::vector<float> vectors(dim * num_vectors);
+  std::vector<float> query_vector(dim);
+  std::mt19937 rng(47);
+  std::uniform_real_distribution<float> distrib_real(0.0f, 1.0f);
+  for (int64_t i = 0; i < num_vectors; ++i) {
+    ids[i] = vid_base + i;
+  }
+  for (int64_t i = 0; i < dim * num_vectors; ++i) {
+    vectors[i] = distrib_real(rng);
+  }
+  for (int i = 0; i < dim; ++i) {
+    query_vector[i] = distrib_real(rng);
+  }
+  ASSERT_EQ(0, obvsag::build_index(index_handler, vectors.data(), ids.data(), dim, num_vectors));
+
+  auto run_search = [&](void *filter, bool reverse_filter,
+                        std::vector<int64_t> &out_ids, std::vector<float> &out_dists) {
+    const float *result_dist = nullptr;
+    const int64_t *result_ids = nullptr;
+    const char *extra_info = nullptr;
+    int64_t result_size = 0;
+    ASSERT_EQ(0, obvsag::knn_search(index_handler, query_vector.data(), dim, topk,
+                                    result_dist, result_ids, result_size,
+                                    ef_search, false/*need_extra_info*/, extra_info,
+                                    filter, reverse_filter, false, nullptr, 1.0f));
+    if (result_size > 0) {
+      out_ids.assign(result_ids, result_ids + result_size);
+      out_dists.assign(result_dist, result_dist + result_size);
+    } else {
+      out_ids.clear();
+      out_dists.clear();
+    }
+    default_allocator.Deallocate(const_cast<int64_t *>(result_ids));
+    default_allocator.Deallocate(const_cast<float *>(result_dist));
+  };
+
+  auto build_dense_bitset = [](roaring::api::roaring64_bitmap_t *rb,
+                               uint64_t &base, uint64_t &cap, std::vector<uint8_t> &buf) {
+    base = roaring::api::roaring64_bitmap_minimum(rb);
+    const uint64_t max_v = roaring::api::roaring64_bitmap_maximum(rb);
+    cap = ((max_v - base + 1 + 7) / 8) * 8;
+    buf.assign(cap / 8, 0);
+    roaring::api::roaring64_iterator_t *it = roaring::api::roaring64_iterator_create(rb);
+    while (roaring::api::roaring64_iterator_has_value(it)) {
+      const uint64_t idx = roaring::api::roaring64_iterator_value(it) - base;
+      buf[idx >> 3] |= static_cast<uint8_t>(1U << (idx & 7));
+      roaring::api::roaring64_iterator_advance(it);
+    }
+    roaring::api::roaring64_iterator_free(it);
+  };
+
+  // 1. Blacklist (reverse_filter = false) and Whitelist (reverse_filter = true)
+  roaring::api::roaring64_bitmap_t *rb = roaring::api::roaring64_bitmap_create();
+  for (int64_t i = 0; i < num_vectors; i += 5) {
+    roaring::api::roaring64_bitmap_add(rb, static_cast<uint64_t>(vid_base + i));
+  }
+  uint64_t dense_base = 0;
+  uint64_t dense_cap = 0;
+  std::vector<uint8_t> dense_buf;
+  build_dense_bitset(rb, dense_base, dense_cap, dense_buf);
+
+  TestFilter fallback_filter(rb);
+  TestFastRoaringFilter fast_roaring_filter(rb);
+  TestFastDenseBitsetFilter fast_dense_filter(dense_buf.data(), dense_base, dense_cap);
+
+  for (bool reverse_filter : {false, true}) {
+    std::vector<int64_t> ids_fb, ids_rb, ids_db;
+    std::vector<float> dists_fb, dists_rb, dists_db;
+    run_search(&fallback_filter, reverse_filter, ids_fb, dists_fb);
+    run_search(&fast_roaring_filter, reverse_filter, ids_rb, dists_rb);
+    run_search(&fast_dense_filter, reverse_filter, ids_db, dists_db);
+
+    ASSERT_EQ(ids_fb, ids_rb);
+    ASSERT_EQ(dists_fb, dists_rb);
+    ASSERT_EQ(ids_fb, ids_db);
+    ASSERT_EQ(dists_fb, dists_db);
+    ASSERT_GT(ids_db.size(), static_cast<size_t>(0));
+    for (int64_t vid : ids_db) {
+      const bool in_rb = roaring::api::roaring64_bitmap_contains(rb, static_cast<uint64_t>(vid));
+      ASSERT_EQ(reverse_filter, in_rb);
+    }
+  }
+  roaring::api::roaring64_bitmap_free(rb);
+
+  // 2. Empty roaring bitmap: blacklist matches nullptr, whitelist returns 0
+  roaring::api::roaring64_bitmap_t *empty_rb = roaring::api::roaring64_bitmap_create();
+  TestFilter empty_fb(empty_rb);
+  TestFastRoaringFilter empty_fast(empty_rb);
+  {
+    std::vector<int64_t> ids_null, ids_fb, ids_fast;
+    std::vector<float> dists_null, dists_fb, dists_fast;
+    run_search(nullptr, false, ids_null, dists_null);
+    run_search(&empty_fb, false, ids_fb, dists_fb);
+    run_search(&empty_fast, false, ids_fast, dists_fast);
+    ASSERT_EQ(ids_null, ids_fb);
+    ASSERT_EQ(ids_null, ids_fast);
+
+    std::vector<int64_t> wl_fb, wl_fast;
+    std::vector<float> wl_dists_fb, wl_dists_fast;
+    run_search(&empty_fb, true, wl_fb, wl_dists_fb);
+    run_search(&empty_fast, true, wl_fast, wl_dists_fast);
+    ASSERT_EQ(static_cast<size_t>(0), wl_fb.size());
+    ASSERT_EQ(static_cast<size_t>(0), wl_fast.size());
+  }
+  roaring::api::roaring64_bitmap_free(empty_rb);
+
+  // 3. Disjoint blacklist outside segment [vid_base, vid_base + num_vectors - 1]
+  roaring::api::roaring64_bitmap_t *disjoint_rb = roaring::api::roaring64_bitmap_create();
+  roaring::api::roaring64_bitmap_add(disjoint_rb, 5000);
+  roaring::api::roaring64_bitmap_add(disjoint_rb, 5100);
+  uint64_t dj_base = 0;
+  uint64_t dj_cap = 0;
+  std::vector<uint8_t> dj_buf;
+  build_dense_bitset(disjoint_rb, dj_base, dj_cap, dj_buf);
+  TestFastRoaringFilter dj_roaring(disjoint_rb);
+  TestFastDenseBitsetFilter dj_dense(dj_buf.data(), dj_base, dj_cap);
+  {
+    std::vector<int64_t> ids_null, ids_rb, ids_db;
+    std::vector<float> dists_null, dists_rb, dists_db;
+    run_search(nullptr, false, ids_null, dists_null);
+    run_search(&dj_roaring, false, ids_rb, dists_rb);
+    run_search(&dj_dense, false, ids_db, dists_db);
+    ASSERT_EQ(ids_null, ids_rb);
+    ASSERT_EQ(ids_null, ids_db);
+  }
+  roaring::api::roaring64_bitmap_free(disjoint_rb);
+
+  obvsag::delete_index(index_handler);
   ASSERT_EQ(0, default_allocator.total_);
 }
 

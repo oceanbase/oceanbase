@@ -25,6 +25,8 @@
 
 #else
 
+#include "roaring/roaring64.h"
+
 namespace oceanbase {
 namespace common {
 namespace obvsag {
@@ -145,6 +147,125 @@ private:
   int64_t *valid_vid_;
   int64_t valid_vid_count_;
 };
+
+template <bool ReverseFilter>
+class ObDenseBitsetVsagFilter final : public vsag::Filter {
+public:
+  ObDenseBitsetVsagFilter(float valid_ratio,
+                          const uint8_t *byte_array,
+                          uint64_t base,
+                          uint64_t capacity)
+      : valid_ratio_(valid_ratio),
+        byte_array_(byte_array),
+        base_(base),
+        capacity_(capacity) {}
+  ~ObDenseBitsetVsagFilter() override = default;
+
+  bool CheckValid(int64_t id) const override {
+    bool hit = false;
+    if (OB_LIKELY(id >= 0)) {
+      const uint64_t uid = static_cast<uint64_t>(id);
+      if (OB_LIKELY(uid >= base_)) {
+        const uint64_t real_idx = uid - base_;
+        if (OB_LIKELY(real_idx < capacity_)) {
+          hit = (byte_array_[real_idx >> 3] & static_cast<uint8_t>(1U << (real_idx & 7))) != 0;
+        }
+      }
+    }
+    return ReverseFilter ? hit : !hit;
+  }
+
+  bool CheckValid(const char *data) const override {
+    (void)data;
+    return true;
+  }
+
+  float ValidRatio() const override { return valid_ratio_; }
+
+  void GetValidIds(const int64_t **valid_ids, int64_t &count) const override {
+    count = 0;
+    *valid_ids = nullptr;
+  }
+
+private:
+  float valid_ratio_;
+  const uint8_t *byte_array_;
+  uint64_t base_;
+  uint64_t capacity_;
+};
+
+template <bool ReverseFilter>
+class ObRoaringVsagFilter final : public vsag::Filter {
+public:
+  ObRoaringVsagFilter(float valid_ratio,
+                      const roaring::api::roaring64_bitmap_t *roaring_bitmap,
+                      uint64_t min_id,
+                      uint64_t max_id)
+      : valid_ratio_(valid_ratio),
+        roaring_bitmap_(roaring_bitmap),
+        min_id_(min_id),
+        max_id_(max_id) {}
+  ~ObRoaringVsagFilter() override = default;
+
+  bool CheckValid(int64_t id) const override {
+    bool hit = false;
+    const uint64_t uid = static_cast<uint64_t>(id);
+    if (uid >= min_id_ && uid <= max_id_) {
+      hit = roaring::api::roaring64_bitmap_contains(roaring_bitmap_, uid);
+    }
+    return ReverseFilter ? hit : !hit;
+  }
+
+  bool CheckValid(const char *data) const override {
+    (void)data;
+    return true;
+  }
+
+  float ValidRatio() const override { return valid_ratio_; }
+
+  void GetValidIds(const int64_t **valid_ids, int64_t &count) const override {
+    count = 0;
+    *valid_ids = nullptr;
+  }
+
+private:
+  float valid_ratio_;
+  const roaring::api::roaring64_bitmap_t *roaring_bitmap_;
+  uint64_t min_id_;
+  uint64_t max_id_;
+};
+
+static std::shared_ptr<vsag::Filter> make_vsag_filter(float valid_ratio,
+                                                      FilterInterface *bitmap,
+                                                      bool reverse_filter)
+{
+  if (bitmap == nullptr) {
+    return nullptr;
+  }
+  FastFilterDesc desc;
+  bitmap->get_fast_filter_desc(desc);
+  if (desc.type_ == FastFilterType::BYTE_ARRAY && desc.byte_array_ != nullptr) {
+    if (reverse_filter) {
+      return std::make_shared<ObDenseBitsetVsagFilter<true>>(
+          valid_ratio, desc.byte_array_, desc.base_, desc.capacity_);
+    } else {
+      return std::make_shared<ObDenseBitsetVsagFilter<false>>(
+          valid_ratio, desc.byte_array_, desc.base_, desc.capacity_);
+    }
+  } else if (desc.type_ == FastFilterType::ROARING_BITMAP && desc.roaring_bitmap_ != nullptr) {
+    const auto *rb = static_cast<const roaring::api::roaring64_bitmap_t *>(desc.roaring_bitmap_);
+    if (reverse_filter) {
+      return std::make_shared<ObRoaringVsagFilter<true>>(
+          valid_ratio, rb, desc.min_id_, desc.max_id_);
+    } else {
+      return std::make_shared<ObRoaringVsagFilter<false>>(
+          valid_ratio, rb, desc.min_id_, desc.max_id_);
+    }
+  }
+  VidFallbackFunc vid_filter(bitmap, reverse_filter);
+  ExinfoFallbackFunc exinfo_filter(bitmap, reverse_filter);
+  return std::make_shared<ObVasgFilter>(valid_ratio, vid_filter, exinfo_filter);
+}
 
 class HnswIndexHandler {
 public:
@@ -457,21 +578,24 @@ int HnswIndexHandler::knn_search(const vsag::DatasetPtr &query, int64_t topk,
                                  float distance_threshold, int64_t *valid_vids, int64_t valid_vids_count)
 {
   int ret = OB_SUCCESS;
-  VidFallbackFunc vid_filter(bitmap, reverse_filter);
-  ExinfoFallbackFunc exinfo_filter(bitmap, reverse_filter);
-
-  std::shared_ptr<ObVasgFilter> vsag_filter = std::make_shared<ObVasgFilter>(valid_ratio, vid_filter, exinfo_filter);
   vsag::Allocator *vsag_allocator = nullptr;
   if (allocator != nullptr) vsag_allocator = static_cast<vsag::Allocator *>(allocator);
   tl::expected<std::shared_ptr<vsag::Dataset>, vsag::Error> result;
   if (index_type_ == IPIVF_TYPE || index_type_ == IPIVF_SQ_TYPE) {
-    if (bitmap != nullptr && OB_NOT_NULL(valid_vids)) {
-      vsag_filter->set_valid_vid(valid_vids, valid_vids_count);
+    std::shared_ptr<ObVasgFilter> vsag_filter = nullptr;
+    if (bitmap != nullptr) {
+      VidFallbackFunc vid_filter(bitmap, reverse_filter);
+      ExinfoFallbackFunc exinfo_filter(bitmap, reverse_filter);
+      vsag_filter = std::make_shared<ObVasgFilter>(valid_ratio, vid_filter, exinfo_filter);
+      if (OB_NOT_NULL(valid_vids)) {
+        vsag_filter->set_valid_vid(valid_vids, valid_vids_count);
+      }
     }
-    result = index_->KnnSearch(query, topk, parameters, bitmap == nullptr ? nullptr : vsag_filter);
+    result = index_->KnnSearch(query, topk, parameters, vsag_filter);
   } else {
+    std::shared_ptr<vsag::Filter> vsag_filter = make_vsag_filter(valid_ratio, bitmap, reverse_filter);
     vsag::SearchParam search_param(false, parameters,
-                                 bitmap == nullptr ? nullptr : vsag_filter,
+                                 vsag_filter,
                                  vsag_allocator);
     if (distance_threshold == FLT_MAX) {
       result = index_->KnnSearch(query, topk, search_param);
@@ -503,15 +627,12 @@ int HnswIndexHandler::knn_search(const vsag::DatasetPtr &query, int64_t topk,
                                  bool is_last_search, void *allocator)
 {
   int ret = OB_SUCCESS;
-  VidFallbackFunc filter(bitmap, reverse_filter);
-  ExinfoFallbackFunc exinfo_filter(bitmap, reverse_filter);
-
-  std::shared_ptr<ObVasgFilter> vsag_filter = std::make_shared<ObVasgFilter>(valid_ratio, filter, exinfo_filter);
+  std::shared_ptr<vsag::Filter> vsag_filter = make_vsag_filter(valid_ratio, bitmap, reverse_filter);
   vsag::Allocator *vsag_allocator = nullptr;
   if (allocator != nullptr) vsag_allocator = static_cast<vsag::Allocator *>(allocator);
   vsag::IteratorContext *input_iter = static_cast<vsag::IteratorContext *>(iter_ctx);
   vsag::SearchParam search_param(true, parameters,
-                                 bitmap == nullptr ? nullptr : vsag_filter,
+                                 vsag_filter,
                                  vsag_allocator, input_iter, is_last_search);
   tl::expected<std::shared_ptr<vsag::Dataset>, vsag::Error> result = index_->KnnSearch(query, topk, search_param);
   // may be iter_ctx is alloc, but query failed.
