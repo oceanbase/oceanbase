@@ -38,10 +38,30 @@ enum QuantizationType {
   MAX_TYPE
 };
 
+enum class FastFilterType : uint8_t {
+  FALLBACK = 0,
+  BYTE_ARRAY = 1,
+  ROARING_BITMAP = 2,
+};
+
+struct FastFilterDesc {
+  FastFilterType type_ = FastFilterType::FALLBACK;
+  uint64_t base_ = 0;
+  uint64_t capacity_ = 0;
+  uint64_t min_id_ = ~uint64_t(0);
+  uint64_t max_id_ = 0;
+  const uint8_t *byte_array_ = nullptr;
+  // Non-null points to a const roaring::api::roaring64_bitmap_t (kept opaque to avoid pulling roaring headers into oblib).
+  const void *roaring_bitmap_ = nullptr;
+};
+
 class FilterInterface {
 public:
   virtual bool test(int64_t id) = 0;
   virtual bool test(const char* data) = 0;
+  virtual void get_fast_filter_desc(FastFilterDesc &desc) const {
+    desc.type_ = FastFilterType::FALLBACK;
+  }
 };
 /**
  *   * Get the version based on git revision

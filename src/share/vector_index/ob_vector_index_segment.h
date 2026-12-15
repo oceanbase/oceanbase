@@ -5,6 +5,7 @@
 #ifndef OCEANBASE_SHARE_VECTOR_INDEX_SEGMENT_H_
 #define OCEANBASE_SHARE_VECTOR_INDEX_SEGMENT_H_
 
+#include <float.h>
 #include "roaring/roaring64.h"
 #include "lib/container/ob_se_array.h"
 #include "lib/vector/ob_vector_util.h"
@@ -972,6 +973,9 @@ struct ObVectorIndexSegQueryHandler
       selectivity_(1.0f),
       extra_info_actual_size_(0),
       is_sparse_vector_(false),
+      total_vec_cnt_(0),
+      prune_distance_bound_(FLT_MAX),
+      enable_distance_pruning_(false),
       query_vector_(nullptr),
       dim_(0),
       sparse_lens_(nullptr),
@@ -982,7 +986,20 @@ struct ObVectorIndexSegQueryHandler
 
   DECLARE_TO_STRING;
 
+private:
+  int brute_force_search_incr_segment(ObVsagQueryResult &result,
+                                      int64_t vec_cnt,
+                                      int64_t orig_ef,
+                                      int64_t orig_k,
+                                      bool &handled);
+  int iterative_pruned_knn_search(ObVsagQueryResult &result,
+                                  int64_t vec_cnt,
+                                  int64_t orig_ef,
+                                  int64_t orig_k,
+                                  float timeout_ms,
+                                  bool &handled);
 
+public:
   uint64_t tenant_id_;
   ObVectorIndexSegmentQuerier *segment_querier_;
   ObVectorQueryAdaptorResultContext *ctx_;
@@ -991,6 +1008,9 @@ struct ObVectorIndexSegQueryHandler
   float selectivity_; // optimizer-estimated selectivity for timeout_ms calculation
   int64_t extra_info_actual_size_;
   bool is_sparse_vector_;
+  int64_t total_vec_cnt_;
+  float prune_distance_bound_;
+  bool enable_distance_pruning_;
 
   // for dense vector
   float *query_vector_;
