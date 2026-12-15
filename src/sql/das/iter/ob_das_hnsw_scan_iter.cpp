@@ -3782,7 +3782,8 @@ int ObDASHNSWScanIter::set_vector_query_condition(ObVectorQueryConditions &query
     } else {
       query_cond.ef_search_ = ob_hnsw_ef_search;
       if (ObVectorIndexUtil::is_hnsw_index_type(vec_aux_ctdef_->algorithm_type_)) {
-        query_cond.n_candidate_ = vec_aux_ctdef_->vec_query_param_.is_set_ef_search_ ? ob_hnsw_ef_search : 0;
+        query_cond.n_candidate_ =
+            vec_aux_ctdef_->vec_query_param_.is_set_ef_search_ ? ob_hnsw_ef_search : 0;
       }
       uint64_t real_limit = limit_param_.limit_ + limit_param_.offset_;
       // if selectivity_ == 1 means there is no filter

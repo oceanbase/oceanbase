@@ -6,6 +6,7 @@
 #define USING_LOG_PREFIX LIB
 
 #include "ob_vsag_adaptor.h"
+#include "ob_vsag_hnsw_config.h"
 #include <map>
 #include <stdexcept>
 #include "vsag/vsag.h"
@@ -239,32 +240,34 @@ static std::shared_ptr<vsag::Filter> make_vsag_filter(float valid_ratio,
                                                       FilterInterface *bitmap,
                                                       bool reverse_filter)
 {
-  if (bitmap == nullptr) {
-    return nullptr;
-  }
-  FastFilterDesc desc;
-  bitmap->get_fast_filter_desc(desc);
-  if (desc.type_ == FastFilterType::BYTE_ARRAY && desc.byte_array_ != nullptr) {
-    if (reverse_filter) {
-      return std::make_shared<ObDenseBitsetVsagFilter<true>>(
-          valid_ratio, desc.byte_array_, desc.base_, desc.capacity_);
+  std::shared_ptr<vsag::Filter> filter;
+  if (nullptr != bitmap) {
+    FastFilterDesc desc;
+    bitmap->get_fast_filter_desc(desc);
+    if (desc.type_ == FastFilterType::BYTE_ARRAY && desc.byte_array_ != nullptr) {
+      if (reverse_filter) {
+        filter = std::make_shared<ObDenseBitsetVsagFilter<true>>(
+            valid_ratio, desc.byte_array_, desc.base_, desc.capacity_);
+      } else {
+        filter = std::make_shared<ObDenseBitsetVsagFilter<false>>(
+            valid_ratio, desc.byte_array_, desc.base_, desc.capacity_);
+      }
+    } else if (desc.type_ == FastFilterType::ROARING_BITMAP && desc.roaring_bitmap_ != nullptr) {
+      const auto *rb = static_cast<const roaring::api::roaring64_bitmap_t *>(desc.roaring_bitmap_);
+      if (reverse_filter) {
+        filter = std::make_shared<ObRoaringVsagFilter<true>>(
+            valid_ratio, rb, desc.min_id_, desc.max_id_);
+      } else {
+        filter = std::make_shared<ObRoaringVsagFilter<false>>(
+            valid_ratio, rb, desc.min_id_, desc.max_id_);
+      }
     } else {
-      return std::make_shared<ObDenseBitsetVsagFilter<false>>(
-          valid_ratio, desc.byte_array_, desc.base_, desc.capacity_);
-    }
-  } else if (desc.type_ == FastFilterType::ROARING_BITMAP && desc.roaring_bitmap_ != nullptr) {
-    const auto *rb = static_cast<const roaring::api::roaring64_bitmap_t *>(desc.roaring_bitmap_);
-    if (reverse_filter) {
-      return std::make_shared<ObRoaringVsagFilter<true>>(
-          valid_ratio, rb, desc.min_id_, desc.max_id_);
-    } else {
-      return std::make_shared<ObRoaringVsagFilter<false>>(
-          valid_ratio, rb, desc.min_id_, desc.max_id_);
+      VidFallbackFunc vid_filter(bitmap, reverse_filter);
+      ExinfoFallbackFunc exinfo_filter(bitmap, reverse_filter);
+      filter = std::make_shared<ObVasgFilter>(valid_ratio, vid_filter, exinfo_filter);
     }
   }
-  VidFallbackFunc vid_filter(bitmap, reverse_filter);
-  ExinfoFallbackFunc exinfo_filter(bitmap, reverse_filter);
-  return std::make_shared<ObVasgFilter>(valid_ratio, vid_filter, exinfo_filter);
+  return filter;
 }
 
 class HnswIndexHandler {
@@ -593,7 +596,8 @@ int HnswIndexHandler::knn_search(const vsag::DatasetPtr &query, int64_t topk,
     }
     result = index_->KnnSearch(query, topk, parameters, vsag_filter);
   } else {
-    std::shared_ptr<vsag::Filter> vsag_filter = make_vsag_filter(valid_ratio, bitmap, reverse_filter);
+    std::shared_ptr<vsag::Filter> vsag_filter =
+        make_vsag_filter(valid_ratio, bitmap, reverse_filter);
     vsag::SearchParam search_param(false, parameters,
                                  vsag_filter,
                                  vsag_allocator);

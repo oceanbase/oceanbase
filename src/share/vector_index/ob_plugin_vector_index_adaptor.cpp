@@ -4293,6 +4293,125 @@ int ObPluginVectorIndexAdaptor::vsag_query_vids(float *vector,
   return ret;
 }
 
+// An exclusion filter can be omitted only if it cannot match a VID in this segment.
+static ObHnswBitmapFilter *get_segment_filter(ObVectorIndexSegmentHandle &handle,
+                                              ObHnswBitmapFilter *filter, bool is_pre_filter)
+{
+  if (!is_pre_filter && OB_NOT_NULL(filter)) {
+    int64_t max_vid = 0;
+    int64_t min_vid = INT64_MAX;
+    handle->get_read_bound_vid(max_vid, min_vid);
+    if (!filter->has_overlap_with_vid_range(min_vid, max_vid)) {
+      filter = nullptr;
+    }
+  }
+  return filter;
+}
+
+static void prepare_segment_filters(const ObIArray<ObVectorIndexSegmentQuerier *> &segments,
+                                    ObHnswBitmapFilter *ifilter, ObHnswBitmapFilter *dfilter,
+                                    const ObVectorQueryConditions &query_cond)
+{
+  bool use_ifilter = false;
+  bool use_dfilter = false;
+  for (int64_t i = 0; i < segments.count(); ++i) {
+    const ObHnswBitmapFilter *filter = segments.at(i)->filter_;
+    if (filter == ifilter) {
+      use_ifilter = true;
+    } else if (filter == dfilter) {
+      use_dfilter = true;
+    }
+  }
+  const int64_t search_budget =
+      OB_MAX(query_cond.ef_search_, static_cast<int64_t>(query_cond.query_limit_));
+  if (use_ifilter && OB_NOT_NULL(ifilter)) {
+    ifilter->try_convert_roaring_to_byte_array(search_budget);
+  }
+  if (use_dfilter && OB_NOT_NULL(dfilter)) {
+    dfilter->try_convert_roaring_to_byte_array(search_budget);
+  }
+}
+
+// Search larger segments first. Preserve the relative order of segments of equal size.
+static int sort_segments_by_size(ObIArray<ObVectorIndexSegmentQuerier *> &segments,
+                                 int64_t &total_vec_cnt)
+{
+  int ret = OB_SUCCESS;
+  total_vec_cnt = 0;
+  ObSEArray<int64_t, 8> seg_vec_cnts;
+  for (int64_t i = 0; OB_SUCC(ret) && i < segments.count(); ++i) {
+    int64_t seg_vec_cnt = 0;
+    const int tmp_ret = segments.at(i)->handle_->get_index_number(seg_vec_cnt);
+    if (OB_SUCCESS != tmp_ret || seg_vec_cnt < 0) {
+      seg_vec_cnt = 0;
+    }
+    total_vec_cnt += seg_vec_cnt;
+    if (OB_FAIL(seg_vec_cnts.push_back(seg_vec_cnt))) {
+      LOG_WARN("failed to append vector count for segment sorting", K(ret),
+               "segment_idx", i, "segment_cnt", segments.count(), K(seg_vec_cnt));
+    }
+  }
+  if (OB_SUCC(ret)) {
+    for (int64_t i = 1; i < segments.count(); ++i) {
+      ObVectorIndexSegmentQuerier *key_seg = segments.at(i);
+      const int64_t key_cnt = seg_vec_cnts.at(i);
+      int64_t j = i - 1;
+      while (j >= 0 && seg_vec_cnts.at(j) < key_cnt) {
+        segments.at(j + 1) = segments.at(j);
+        seg_vec_cnts.at(j + 1) = seg_vec_cnts.at(j);
+        --j;
+      }
+      segments.at(j + 1) = key_seg;
+      seg_vec_cnts.at(j + 1) = key_cnt;
+    }
+  }
+  return ret;
+}
+
+static int prepare_distance_pruning(ObVectorIndexSegQueryHandler &handler,
+                                    ObIArray<ObVectorIndexSegmentQuerier *> &segments,
+                                    ObVectorIndexAlgorithmType algo_type)
+{
+  int ret = OB_SUCCESS;
+  handler.total_vec_cnt_ = 0;
+  handler.enable_distance_pruning_ = false;
+  // Only prune when the merge uses segment distances directly, without FP32 reranking.
+  if (segments.count() > 1 && !handler.is_sparse_vector_ && !handler.ctx_->is_prefilter_valid()
+      && !handler.query_cond_->is_post_with_filter_
+      && handler.query_cond_->distance_threshold_ == FLT_MAX && algo_type != VIAT_HNSW_BQ) {
+    ret = sort_segments_by_size(segments, handler.total_vec_cnt_);
+    handler.enable_distance_pruning_ = OB_SUCC(ret);
+  }
+  return ret;
+}
+
+// Once a single segment supplies K results the fixed bound needs no further maintenance.
+static void update_distance_bound(ObVectorIndexSegQueryHandler &handler,
+                                  const ObVsagQueryResult &result,
+                                  ObTopKDistanceBound &dist_bound, bool &has_fast_bound)
+{
+  int ret = OB_SUCCESS;
+  const int64_t limit = static_cast<int64_t>(handler.query_cond_->query_limit_);
+  if (!dist_bound.is_inited() && limit > 0 && OB_NOT_NULL(result.distances_)
+      && result.total_ >= limit) {
+    handler.prune_distance_bound_ = result.distances_[limit - 1];
+    has_fast_bound = true;
+  } else if (!dist_bound.is_inited()
+             && OB_FAIL(dist_bound.init(handler.ctx_->get_tmp_allocator(), limit))) {
+    LOG_WARN("failed to initialize distance bound", K(ret), K(limit));
+  } else if (OB_FAIL(dist_bound.update_from_segment(
+                 result.vids_, result.distances_, result.total_))) {
+    LOG_WARN("failed to update distance bound", K(ret));
+  } else {
+    handler.prune_distance_bound_ = dist_bound.get_bound();
+  }
+  if (OB_SUCCESS != ret) {
+    // A failed bound must not restrict any subsequent segment.
+    handler.enable_distance_pruning_ = false;
+    handler.prune_distance_bound_ = FLT_MAX;
+  }
+}
+
 int ObPluginVectorIndexAdaptor::vsag_query_vids(ObVectorQueryAdaptorResultContext *ctx,
                                                 ObVectorQueryConditions *query_cond,
                                                 int64_t dim, float *query_vector,
@@ -4433,17 +4552,11 @@ int ObPluginVectorIndexAdaptor::vsag_query_vids(ObVectorQueryAdaptorResultContex
         ret = OB_ERR_UNEXPECTED;
         LOG_WARN("segment handle is invalid", K(ret), K(i), K(seg_meta), KPC(this));
       } else if (seg_meta.seg_type_ == ObVectorIndexSegmentType::INCR_MERGE) {
-        ObHnswBitmapFilter *seg_filter = base_filter;
-        if (!is_pre_filter && OB_NOT_NULL(seg_filter)) {
-          int64_t seg_max_vid = 0;
-          int64_t seg_min_vid = INT64_MAX;
-          seg_meta.segment_handle_->get_read_bound_vid(seg_max_vid, seg_min_vid);
-          if (!seg_filter->has_overlap_with_vid_range(seg_min_vid, seg_max_vid)) {
-            seg_filter = nullptr;
-          }
-        }
+        ObHnswBitmapFilter *seg_filter = get_segment_filter(
+            seg_meta.segment_handle_, base_filter, is_pre_filter);
         if (OB_FAIL(ctx->add_segment_querier(
-            seg_meta.segment_handle_, false/*is_incr*/, seg_filter, is_pre_filter/*reverse_filter*/))) {
+            seg_meta.segment_handle_, false/*is_incr*/, seg_filter,
+            is_pre_filter/*reverse_filter*/))) {
           LOG_WARN("add frozen segment querier fail", K(ret));
         }
       } else if (OB_FAIL(ctx->add_segment_querier(
@@ -4457,41 +4570,20 @@ int ObPluginVectorIndexAdaptor::vsag_query_vids(ObVectorQueryAdaptorResultContex
         ret = OB_ERR_UNEXPECTED;
         LOG_WARN("segment handle is invalid", K(ret), K(i), K(seg_meta), KPC(this));
       } else {
-        ObHnswBitmapFilter *seg_filter = base_filter;
-        if (!is_pre_filter && OB_NOT_NULL(seg_filter)) {
-          int64_t seg_max_vid = 0;
-          int64_t seg_min_vid = INT64_MAX;
-          seg_meta.segment_handle_->get_read_bound_vid(seg_max_vid, seg_min_vid);
-          if (!seg_filter->has_overlap_with_vid_range(seg_min_vid, seg_max_vid)) {
-            seg_filter = nullptr;
-          }
-        }
+        ObHnswBitmapFilter *seg_filter = get_segment_filter(
+            seg_meta.segment_handle_, base_filter, is_pre_filter);
         if (OB_FAIL(ctx->add_segment_querier(
-            seg_meta.segment_handle_, false/*is_incr*/, seg_filter, is_pre_filter/*reverse_filter*/))) {
+            seg_meta.segment_handle_, false/*is_incr*/, seg_filter,
+            is_pre_filter/*reverse_filter*/))) {
           LOG_WARN("add frozen segment querier fail", K(ret));
         }
       }
     }
   }
 
-  if (OB_SUCC(ret) && !is_sparse_vector && !ctx->is_prefilter_valid() && !query_cond->is_post_with_filter_) {
-    bool use_ifilter = false;
-    bool use_dfilter = false;
-    for (int64_t i = 0; i < ctx->segments_.count(); ++i) {
-      ObHnswBitmapFilter *f = ctx->segments_.at(i)->filter_;
-      if (f == ctx->ifilter_) {
-        use_ifilter = true;
-      } else if (f == ctx->dfilter_) {
-        use_dfilter = true;
-      }
-    }
-    const int64_t search_budget = OB_MAX(query_cond->ef_search_, static_cast<int64_t>(query_cond->query_limit_));
-    if (use_ifilter && OB_NOT_NULL(ctx->ifilter_)) {
-      ctx->ifilter_->try_convert_roaring_to_byte_array(search_budget);
-    }
-    if (use_dfilter && OB_NOT_NULL(ctx->dfilter_)) {
-      ctx->dfilter_->try_convert_roaring_to_byte_array(search_budget);
-    }
+  if (OB_SUCC(ret) && !is_sparse_vector && !ctx->is_prefilter_valid()
+      && !query_cond->is_post_with_filter_) {
+    prepare_segment_filters(ctx->segments_, ctx->ifilter_, ctx->dfilter_, *query_cond);
   }
 
   const int total_segment_cnt = static_cast<int>(ctx->segments_.count());
@@ -4499,61 +4591,16 @@ int ObPluginVectorIndexAdaptor::vsag_query_vids(ObVectorQueryAdaptorResultContex
   if (algo_type == VIAT_MAX) {
     algo_type = type_;
   }
-  const bool can_distance_prune =
-      OB_SUCC(ret)
-      && total_segment_cnt > 1
-      && !is_sparse_vector
-      && !ctx->is_prefilter_valid()
-      && !query_cond->is_post_with_filter_
-      && query_cond->distance_threshold_ == FLT_MAX
-      && algo_type != VIAT_HNSW_BQ;
-
-  ObTopKDistanceBound dist_bound;
-  int64_t total_vec_cnt = 0;
-  float fast_dk = FLT_MAX;
-  bool has_fast_dk = false;
-  if (can_distance_prune) {
-    ObSEArray<int64_t, 8> seg_vec_cnts;
-    for (int64_t i = 0; OB_SUCC(ret) && i < total_segment_cnt; ++i) {
-      int64_t seg_vec_cnt = 0;
-      int tmp_ret = ctx->segments_.at(i)->handle_->get_index_number(seg_vec_cnt);
-      if (OB_SUCCESS != tmp_ret || seg_vec_cnt < 0) {
-        seg_vec_cnt = 0;
-      }
-      total_vec_cnt += seg_vec_cnt;
-      if (OB_FAIL(seg_vec_cnts.push_back(seg_vec_cnt))) {
-        LOG_WARN("push back seg_vec_cnt fail", K(ret));
-      }
-    }
-    // Sort segments in descending order of vector count (Base-first) so we obtain a tight
-    // Top-K distance bound d_k before searching smaller incremental segments.
-    if (OB_SUCC(ret)) {
-      for (int64_t i = 1; i < total_segment_cnt; ++i) {
-        ObVectorIndexSegmentQuerier *key_seg = ctx->segments_.at(i);
-        const int64_t key_cnt = seg_vec_cnts.at(i);
-        int64_t j = i - 1;
-        while (j >= 0 && seg_vec_cnts.at(j) < key_cnt) {
-          ctx->segments_.at(j + 1) = ctx->segments_.at(j);
-          seg_vec_cnts.at(j + 1) = seg_vec_cnts.at(j);
-          --j;
-        }
-        ctx->segments_.at(j + 1) = key_seg;
-        seg_vec_cnts.at(j + 1) = key_cnt;
-      }
-    }
+  if (OB_SUCC(ret)) {
+    ret = prepare_distance_pruning(handler, ctx->segments_, algo_type);
   }
 
-  handler.total_vec_cnt_ = total_vec_cnt;
-  handler.enable_distance_pruning_ = OB_SUCC(ret) && can_distance_prune;
+  ObTopKDistanceBound dist_bound;
+  bool has_fast_bound = false;
+  handler.prune_distance_bound_ = FLT_MAX;
   for (int64_t i = 0; OB_SUCC(ret) && i < total_segment_cnt; ++i) {
-    ObVectorIndexSegmentQuerier* segment_querier = ctx->segments_.at(i);
+    ObVectorIndexSegmentQuerier *segment_querier = ctx->segments_.at(i);
     handler.segment_querier_ = segment_querier;
-    // Exact d_k upper bound: can_distance_prune excludes VIAT_HNSW_BQ and is_post_with_filter_,
-    // so sort_merge_delta_and_snap_vids merges directly on segment distances without FP32 rerank.
-    handler.prune_distance_bound_ =
-        handler.enable_distance_pruning_
-        ? (has_fast_dk ? fast_dk : dist_bound.get_bound())
-        : FLT_MAX;
     ObVsagQueryResult *res = nullptr;
     if (nullptr != segment_querier->filter_) {
       segment_querier->filter_->segment_handle_ = segment_querier->handle_;
@@ -4564,27 +4611,8 @@ int ObPluginVectorIndexAdaptor::vsag_query_vids(ObVectorQueryAdaptorResultContex
     } else if (OB_FAIL(handler.knn_search(*res, total_segment_cnt))) {
       LOG_WARN("knn search snap fail", K(ret));
     } else if (res->total_ > 0) {
-      if (handler.enable_distance_pruning_ && !has_fast_dk) {
-        const int64_t q_limit = static_cast<int64_t>(query_cond->query_limit_);
-        if (!dist_bound.is_inited() && q_limit > 0 && OB_NOT_NULL(res->distances_) && res->total_ >= q_limit) {
-          // O(1) Base-full fast path: a single segment already returned K distinct valid vids
-          // sorted ascending by distance, so res->distances_[K - 1] is a valid lossless upper bound
-          // on global d_k without building a K-sized ObHashSet + max-heap.
-          fast_dk = res->distances_[q_limit - 1];
-          has_fast_dk = true;
-        } else {
-          int tmp_ret = OB_SUCCESS;
-          if (!dist_bound.is_inited()) {
-            tmp_ret = dist_bound.init(ctx->tmp_allocator_, q_limit);
-          }
-          if (OB_SUCCESS == tmp_ret) {
-            tmp_ret = dist_bound.update_from_segment(res->vids_, res->distances_, res->total_);
-          }
-          if (OB_SUCCESS != tmp_ret) {
-            LOG_WARN("update dist_bound failed, disable pruning for remaining segments", K(tmp_ret));
-            handler.enable_distance_pruning_ = false;
-          }
-        }
+      if (handler.enable_distance_pruning_ && !has_fast_bound) {
+        update_distance_bound(handler, *res, dist_bound, has_fast_bound);
       }
       if (OB_FAIL(result_list.push_back(res))) {
         LOG_WARN("push back snap data fail", K(ret), KPC(res));
@@ -5882,33 +5910,22 @@ void ObHnswBitmapFilter::get_fast_filter_desc(obvsag::FastFilterDesc &desc) cons
 bool ObHnswBitmapFilter::has_overlap_with_vid_range(
     const int64_t seg_min_vid, const int64_t seg_max_vid) const
 {
-  if (seg_min_vid > seg_max_vid || seg_min_vid < 0) {
-    return true;
-  }
-  const uint64_t umin = static_cast<uint64_t>(seg_min_vid);
-  const uint64_t umax = static_cast<uint64_t>(seg_max_vid);
-  if (type_ == FilterType::ROARING_BITMAP) {
-    if (OB_ISNULL(roaring_bitmap_) || min_id_ > max_id_) {
-      return false;
-    } else if (max_id_ < umin || min_id_ > umax) {
-      return false;
-    } else if (umax == ~uint64_t(0)) {
-      return roaring::api::roaring64_bitmap_range_cardinality(roaring_bitmap_, umin, umax) > 0
-             || roaring::api::roaring64_bitmap_contains(roaring_bitmap_, umax);
-    } else {
-      return roaring::api::roaring64_bitmap_range_cardinality(roaring_bitmap_, umin, umax + 1) > 0;
+  bool overlaps = true;
+  // Keep the filter for unknown or invalid bounds.
+  if (seg_min_vid >= 0 && seg_min_vid <= seg_max_vid) {
+    const uint64_t umin = static_cast<uint64_t>(seg_min_vid);
+    const uint64_t umax = static_cast<uint64_t>(seg_max_vid);
+    const bool disjoint = max_id_ < umin || min_id_ > umax;
+    if (type_ == FilterType::ROARING_BITMAP) {
+      // seg_max_vid is signed, so the exclusive uint64_t end cannot overflow.
+      overlaps = OB_NOT_NULL(roaring_bitmap_) && min_id_ <= max_id_ && !disjoint
+          && roaring::api::roaring64_bitmap_range_cardinality(roaring_bitmap_, umin, umax + 1) > 0;
+    } else if (type_ == FilterType::BYTE_ARRAY) {
+      overlaps = OB_NOT_NULL(bitmap_) && capacity_ > 0 && !(min_id_ <= max_id_ && disjoint)
+          && base_ <= umax && base_ + capacity_ > umin;
     }
-  } else if (type_ == FilterType::BYTE_ARRAY) {
-    if (OB_ISNULL(bitmap_) || capacity_ == 0) {
-      return false;
-    } else if (min_id_ <= max_id_ && (max_id_ < umin || min_id_ > umax)) {
-      return false;
-    } else if (base_ > umax || (base_ + capacity_) <= umin) {
-      return false;
-    }
-    return true;
   }
-  return true;
+  return overlaps;
 }
 
 void ObHnswBitmapFilter::try_convert_roaring_to_byte_array(const int64_t search_budget)
@@ -5923,7 +5940,8 @@ void ObHnswBitmapFilter::try_convert_roaring_to_byte_array(const int64_t search_
     const uint64_t diff = max_id_ - min_id_;
     if (diff >= DENSE_BITSET_MAX_SPAN) {
       // span too large, keep roaring bitmap
-    } else if (diff >= DENSE_BITSET_ALWAYS_CONVERT_SPAN && search_budget < DENSE_BITSET_MIN_SEARCH_K) {
+    } else if (diff >= DENSE_BITSET_ALWAYS_CONVERT_SPAN
+               && search_budget < DENSE_BITSET_MIN_SEARCH_K) {
       // small search budget and medium/large span, keep roaring bitmap
     } else {
       const uint64_t cap = ((diff + 1 + 7) / 8) * 8;
@@ -5931,7 +5949,8 @@ void ObHnswBitmapFilter::try_convert_roaring_to_byte_array(const int64_t search_
       tmp_alloc_.reuse();
       uint8_t *buf = static_cast<uint8_t *>(tmp_alloc_.alloc(byte_len));
       if (OB_ISNULL(buf)) {
-        LOG_WARN("alloc dense bitset failed, fallback to roaring bitmap", K(byte_len), K(min_id_), K(max_id_));
+        LOG_WARN("alloc dense bitset failed, fallback to roaring bitmap",
+                 K(byte_len), K(min_id_), K(max_id_));
       } else {
         MEMSET(buf, 0, byte_len);
         // Keep ObMallocHookAttrGuard alive across both create and free:
@@ -5978,7 +5997,8 @@ bool ObHnswBitmapFilter::test(int64_t id)
       bret = roaring::api::roaring64_bitmap_contains(roaring_bitmap_, uid);
     }
   } else if (type_ == FilterType::BYTE_ARRAY) {
-    if (id >= 0 && static_cast<uint64_t>(id) >= base_ && static_cast<uint64_t>(id) - base_ < capacity_) {
+    if (id >= 0 && static_cast<uint64_t>(id) >= base_
+        && static_cast<uint64_t>(id) - base_ < capacity_) {
       uint64_t real_idx = static_cast<uint64_t>(id) - base_;
       bret = ((bitmap_[real_idx >> 3] & (0x1 << (real_idx & 0x7))));
     }
