@@ -409,6 +409,24 @@ int16_t get_log_entry_header_parity_checksum(const LogEntryHeader &header)
   return bool_ret ? 1 : 0;
 }
 
+TEST(TestLogEntryHeader, v1_folded_parity)
+{
+  LogEntryHeader header;
+  header.version_ = LogEntryHeader::LOG_ENTRY_HEADER_VERSION;
+  std::mt19937_64 rng(42);
+  for (int i = 0; i < 128; ++i) {
+    header.magic_ = static_cast<int16_t>(rng());
+    header.log_size_ = static_cast<int32_t>(rng());
+    header.data_checksum_ = static_cast<int64_t>(rng());
+    header.flag_ = static_cast<int64_t>(rng());
+    ASSERT_EQ(OB_SUCCESS, header.scn_.convert_for_logservice(rng() & share::OB_MAX_SCN_TS_NS));
+    const uint16_t expected = get_log_entry_header_parity_checksum(header);
+    EXPECT_EQ(expected, header.calculate_header_checksum_());
+    header.flag_ ^= LogEntryHeader::PARITY_MASK;
+    EXPECT_EQ(expected, header.calculate_header_checksum_());
+  }
+}
+
 int16_t get_log_group_entry_header_parity_checksum(const LogGroupEntryHeader &header)
 {
   bool bool_ret = parity_check(reinterpret_cast<const uint16_t &>(header.magic_));

@@ -71,14 +71,11 @@ uint16_t LogEntryHeader::calculate_header_checksum_() const
 {
   uint16_t checksum = 0;
   if (LOG_ENTRY_HEADER_VERSION == version_) {
-    bool bool_ret = parity_check(reinterpret_cast<const uint16_t &>(magic_));
-    bool_ret ^= parity_check(reinterpret_cast<const uint16_t &>(version_));
-    bool_ret ^= parity_check(reinterpret_cast<const uint32_t &>(log_size_));
-    bool_ret ^= parity_check((scn_.get_val_for_logservice()));
-    bool_ret ^= parity_check(reinterpret_cast<const uint64_t &>(data_checksum_));
-    int64_t tmp_flag = (flag_ & ~PARITY_MASK);
-    bool_ret ^= parity_check(reinterpret_cast<const uint64_t &>(tmp_flag));
-    checksum = bool_ret ? 1 : 0;
+    // Parity is linear over XOR. Zero-extend the narrow fields before folding.
+    const uint64_t folded = static_cast<uint16_t>(magic_) ^ static_cast<uint16_t>(version_)
+                          ^ static_cast<uint32_t>(log_size_) ^ scn_.get_val_for_logservice()
+                          ^ static_cast<uint64_t>(data_checksum_) ^ static_cast<uint64_t>(flag_ & ~PARITY_MASK);
+    checksum = parity_check(folded) ? 1 : 0;
   } else if (LOG_ENTRY_HEADER_VERSION2 == version_) {
     // NB: To avoid dealing with endianness issue, make the last two bytes of flag_ with zero.
     int64_t ori_flag = flag_;
