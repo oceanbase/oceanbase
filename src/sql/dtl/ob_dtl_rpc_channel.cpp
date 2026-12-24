@@ -331,7 +331,13 @@ int ObDtlRpcChannel::feedup(ObDtlLinkedBuffer *&buffer)
   ObDtlMsgHeader header;
   const bool keep_buffer_pos = true;
   MTL_SWITCH(tenant_id_) {
-    if (!buffer->is_data_msg() && OB_FAIL(ObDtlLinkedBuffer::deserialize_msg_header(*buffer, header, keep_buffer_pos))) {
+    if (OB_ISNULL(buffer)) {
+      ret = OB_INVALID_ARGUMENT;
+      LOG_WARN("null DTL linked buffer", K(ret));
+    } else if (OB_UNLIKELY(buffer->size() < 0)) {
+      ret = OB_INVALID_ARGUMENT;
+      LOG_WARN("invalid DTL linked buffer size", K(ret), K(buffer->size()));
+    } else if (!buffer->is_data_msg() && OB_FAIL(ObDtlLinkedBuffer::deserialize_msg_header(*buffer, header, keep_buffer_pos))) {
       LOG_WARN("failed to deserialize msg", K(ret));
     } else if (header.is_drain()) {
       // drain msg
