@@ -24,7 +24,10 @@ class ObDtlSendMessageP
 {
 public:
   virtual int process() final;
-  static int process_msg(ObDtlRpcDataResponse &response, ObDtlSendArgs &args);
+  static int process_msg(ObDtlRpcDataResponse &response,
+                         ObDtlSendArgs &args,
+                         const common::ObAddr &src_peer,
+                         const uint64_t tenant_id);
   static int process_interm_result(ObDtlSendArgs &arg);
   static int process_interm_result_inner(ObDtlLinkedBuffer &buffer,
                                         ObDTLIntermResultKey &key,
@@ -47,7 +50,9 @@ class ObDtlBatchSendMessageP
 {
 public:
   virtual int process() final;
-  static int process_batch_control_msg(ObDtlBatchMsg &msg);
+  static int process_batch_control_msg(ObDtlBatchMsg &msg,
+                                       const common::ObAddr &src_peer,
+                                       const uint64_t tenant_id);
 };
 
 }  // dtl
