@@ -2165,12 +2165,20 @@ int ObMPConnect::check_client_property(ObSMConnection &conn)
     MEMCPY(conn.scramble_result_buf_, conn.scramble_buf_, ObSMConnection::SCRAMBLE_BUF_SIZE);
   }
 
-  if (client_ip.empty()) {
-    get_peer().ip_to_string(client_ip_buf_, common::MAX_IP_ADDR_LENGTH);
+  // The __client_ip connect attribute is supplied by an unauthenticated client
+  // and can be forged (CWE-290). Always derive client_ip_ from the real
+  // transport peer so ob_tcp_invited_nodes and audit records use the actual
+  // source address. Keep the claimed value only for mismatch logging.
+  if (!get_peer().ip_to_string(client_ip_buf_, common::MAX_IP_ADDR_LENGTH)) {
+    ret = OB_ERR_UNEXPECTED;
+    LOG_WARN("failed to format transport peer ip", K(ret), K(get_peer()));
+  } else {
     const char *peer_ip = client_ip_buf_;
     client_ip_.assign_ptr(peer_ip, static_cast<int32_t>(STRLEN(peer_ip)));
-  } else {
-    client_ip_ = client_ip;
+    if (!client_ip.empty() && 0 != client_ip.compare(client_ip_)) {
+      LOG_WARN("ignore client_ip connect attribute that differs from transport peer",
+               K(client_ip), K_(client_ip));
+    }
   }
   // Distinguish client addr port between proxy mode and direct connection mode
   if (conn.client_addr_port_ == 0) {
@@ -2415,8 +2423,8 @@ int ObMPConnect::verify_ip_white_list(const uint64_t tenant_id) const
   if (OB_UNLIKELY(client_ip_.empty())) {
     ret = OB_ERR_UNEXPECTED;
     LOG_WARN("client_ip is empty", K(ret));
-  } else if (0 == client_ip_.compare(UNIX_SOCKET_CLIENT_IP)) {
-    LOG_INFO("match unix socket connection", K(tenant_id), K(client_ip_));
+  } else if (get_peer().using_unix()) {
+    LOG_INFO("match unix socket connection", K(tenant_id), K(get_peer()), K(client_ip_));
   } else if (OB_FAIL(gctx_.schema_service_->get_tenant_schema_guard(tenant_id, schema_guard))) {
     LOG_WARN("get_schema_guard failed", K(ret));
   } else if (OB_FAIL(schema_guard.get_tenant_info(tenant_id, tenant_schema))) {
