@@ -14,6 +14,32 @@ namespace oceanbase {
 namespace sql {
 namespace dtl {
 
+static int check_dtl_channel_owner(const ObDtlChannel *chan,
+                                   const common::ObAddr &src_peer,
+                                   const uint64_t tenant_id,
+                                   const int64_t chid)
+{
+  int ret = OB_SUCCESS;
+  if (OB_ISNULL(chan)) {
+    ret = OB_ERR_UNEXPECTED;
+    LOG_WARN("dtl channel is null", K(ret), KP(chid));
+  } else if (OB_UNLIKELY(ObDtlChannel::DtlChannelType::RPC_CHANNEL != chan->get_channel_type())) {
+    ret = OB_OP_NOT_ALLOW;
+    LOG_WARN("dtl rpc message for non-rpc channel is not allowed", K(ret), KP(chid),
+             "channel_type", static_cast<int64_t>(chan->get_channel_type()));
+  } else {
+    const ObDtlRpcChannel *rpc_chan = static_cast<const ObDtlRpcChannel *>(chan);
+    if (OB_UNLIKELY(tenant_id != rpc_chan->get_tenant_id()
+                    || !src_peer.is_valid()
+                    || !src_peer.is_equal_except_port(rpc_chan->get_peer()))) {
+      ret = OB_OP_NOT_ALLOW;
+      LOG_WARN("dtl rpc message does not match channel owner", K(ret), KP(chid),
+               K(tenant_id), K(rpc_chan->get_tenant_id()), K(src_peer), K(rpc_chan->get_peer()));
+    }
+  }
+  return ret;
+}
+
 static int feedup_unblocking_msg(ObDtlBasicChannel *bc)
 {
   static constexpr int64_t MAX_UNBLOCKING_MSG_SIZE = 128;
@@ -58,21 +84,37 @@ int ObDtlSendMessageP::process()
 {
   int ret = OB_SUCCESS;
   LOG_DEBUG("on dtl rpc process");
-  if (OB_FAIL(process_msg(result_, arg_))) {
+  if (OB_FAIL(process_msg(result_, arg_, get_peer(), tenant_id_))) {
     LOG_WARN("failed to process msg", K(ret), "peer", get_peer());
   }
   return ret;
 }
 
-int ObDtlSendMessageP::process_msg(ObDtlRpcDataResponse &response, ObDtlSendArgs &arg)
+int ObDtlSendMessageP::process_msg(ObDtlRpcDataResponse &response,
+                                   ObDtlSendArgs &arg,
+                                   const common::ObAddr &src_peer,
+                                   const uint64_t tenant_id)
 {
   int ret = OB_SUCCESS;
   ObDtlChannel *chan = nullptr;
   response.is_block_ = false;
   if (arg.buffer_.is_data_msg() && arg.buffer_.use_interm_result()) {
-    MTL_SWITCH(arg.buffer_.tenant_id()) {
-      if (OB_FAIL(MTL(ObDTLIntermResultManager*)->process_interm_result(&arg.buffer_, arg.chid_))) {
-        LOG_WARN("fail to process internal result", K(ret));
+    if (OB_UNLIKELY(arg.buffer_.tenant_id() != tenant_id)) {
+      ret = OB_OP_NOT_ALLOW;
+      LOG_WARN("dtl interm result tenant mismatch", K(ret), K(tenant_id), K(arg.buffer_.tenant_id()));
+    } else if (OB_FAIL(DTL.get_channel(arg.chid_, chan))) {
+      ret = OB_OP_NOT_ALLOW;
+      LOG_WARN("dtl interm result channel not found", K(ret), KP(arg.chid_));
+    } else if (OB_FAIL(check_dtl_channel_owner(chan, src_peer, tenant_id, arg.chid_))) {
+      LOG_WARN("dtl interm result channel owner check failed", K(ret), KP(arg.chid_));
+      DTL.release_channel(chan);
+    } else {
+      DTL.release_channel(chan);
+      chan = nullptr;
+      MTL_SWITCH(arg.buffer_.tenant_id()) {
+        if (OB_FAIL(MTL(ObDTLIntermResultManager*)->process_interm_result(&arg.buffer_, arg.chid_))) {
+          LOG_WARN("fail to process internal result", K(ret));
+        }
       }
     }
   } else if (OB_FAIL(DTL.get_channel(arg.chid_, chan))) {
@@ -97,6 +139,10 @@ int ObDtlSendMessageP::process_msg(ObDtlRpcDataResponse &response, ObDtlSendArgs
       // 太多的get channel fail，用trace
       LOG_TRACE("get DTL channel fail", KP(arg.chid_), K(ret), K(tmp_ret));
     }
+  } else if (OB_FAIL(check_dtl_channel_owner(chan, src_peer, tenant_id, arg.chid_))) {
+    LOG_WARN("reject dtl rpc message from unauthorized peer", K(ret), KP(arg.chid_),
+             K(src_peer), K(tenant_id));
+    DTL.release_channel(chan);
   } else {
     // 添加tenant上下文，方便后续如果需要release channel，可以调用MTL_GET拿到dtl manager相关信息
     ObDtlRpcChannel *rpc_chan = reinterpret_cast<ObDtlRpcChannel*>(chan);
@@ -138,7 +184,7 @@ int ObDtlBCSendMessageP::process()
     int tmp_ret = OB_SUCCESS;
     for (int64_t i = 0; i < args.count(); ++i) {
       args.at(i).buffer_.shallow_copy(arg_.bc_buffer_);
-      ObDtlSendMessageP::process_msg(resps.at(i), args.at(i));
+      ObDtlSendMessageP::process_msg(resps.at(i), args.at(i), get_peer(), tenant_id_);
       tmp_ret = resps.at(i).recode_;
       // it must be data message
       if (OB_HASH_NOT_EXIST == tmp_ret) {
@@ -180,7 +226,7 @@ int ObDtlBatchSendMessageP::process()
       int64_t &pos = arg_.batch_buffer_.pos();
       if (OB_FAIL(common::serialization::decode(buf, sz, pos, msg))) {
         LOG_WARN("batch eof decode body failed", K(ret));
-      } else if (OB_FAIL(process_batch_control_msg(msg))) {
+      } else if (OB_FAIL(process_batch_control_msg(msg, get_peer(), tenant_id_))) {
         LOG_WARN("failed to process batch control msg", K(ret));
       }
     }
@@ -195,7 +241,7 @@ int ObDtlBatchSendMessageP::process()
   } else {
     int tmp_ret = OB_SUCCESS;
     for (int64_t i = 0; i < args.count(); ++i) {
-      ObDtlSendMessageP::process_msg(resps.at(i), args.at(i));
+      ObDtlSendMessageP::process_msg(resps.at(i), args.at(i), get_peer(), tenant_id_);
       tmp_ret = resps.at(i).recode_;
       if (OB_HASH_NOT_EXIST == tmp_ret) {
         // channel has been drained
@@ -213,7 +259,9 @@ int ObDtlBatchSendMessageP::process()
   return OB_SUCCESS;
 }
 
-int ObDtlBatchSendMessageP::process_batch_control_msg(ObDtlBatchMsg &msg)
+int ObDtlBatchSendMessageP::process_batch_control_msg(ObDtlBatchMsg &msg,
+                                                      const common::ObAddr &src_peer,
+                                                      const uint64_t tenant_id)
 {
   int ret = OB_SUCCESS;
   for (int64_t i = 0; OB_SUCC(ret) && i < msg.ch_ids_.count(); ++i) {
@@ -224,6 +272,10 @@ int ObDtlBatchSendMessageP::process_batch_control_msg(ObDtlBatchMsg &msg)
       } else {
         LOG_WARN("failed to get channel", K(ret));
       }
+    } else if (OB_FAIL(check_dtl_channel_owner(chan, src_peer, tenant_id, msg.ch_ids_.at(i)))) {
+      LOG_WARN("reject dtl batch control msg from unauthorized peer", K(ret),
+               KP(msg.ch_ids_.at(i)), K(src_peer), K(tenant_id));
+      DTL.release_channel(chan);
     } else {
       ObDtlBasicChannel *bc = static_cast<ObDtlBasicChannel *>(chan);
       if (msg.contained_msg_type_ == ObDtlMsgType::DRAIN_DATA_FLOW) {
