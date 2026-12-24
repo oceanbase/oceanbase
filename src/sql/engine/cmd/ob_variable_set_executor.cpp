@@ -311,18 +311,18 @@ int ObVariableSetExecutor::execute(ObExecContext &ctx, ObVariableSetStmt &stmt)
               }
 
               if (OB_SUCC(ret) && 0 == set_var.var_name_.case_compare(OB_SV_SECURE_FILE_PRIV)) {
-                ObAddr addr = OBSERVER.get_self();
-                char buf[MAX_IP_ADDR_LENGTH + 1];
-                if (OB_NOT_NULL(ctx.get_my_session())) {
-                  ObString client_ip = ctx.get_my_session()->get_client_ip();
-                  if (!addr.ip_to_string(buf, sizeof(buf))) {
-                    ret = OB_ERR_UNEXPECTED;
-                    LOG_WARN("format leader ip failed", K(ret), K(addr));
-                  } else if (!(0 == client_ip.compare(UNIX_SOCKET_CLIENT_IP))) {
-                    ret = OB_NOT_SUPPORTED;
-                    LOG_WARN("modify SECURE_FILE_PRIV not by unix socket connection", K(ret), K(client_ip));
-                    LOG_USER_ERROR(OB_NOT_SUPPORTED, "modify SECURE_FILE_PRIV not by unix socket connection");
-                  }
+                ObSQLSessionInfo *session = ctx.get_my_session();
+                if (OB_ISNULL(session)) {
+                  ret = OB_ERR_UNEXPECTED;
+                  LOG_WARN("session is NULL when modifying SECURE_FILE_PRIV", K(ret));
+                } else if (!session->get_peer_addr().using_unix()) {
+                  // Do not trust client-supplied connect attrs (__client_ip): a TCP
+                  // client can claim "unix:" and pass the old client_ip check.
+                  // Only a real AF_UNIX peer may change secure_file_priv.
+                  ret = OB_NOT_SUPPORTED;
+                  LOG_WARN("modify SECURE_FILE_PRIV not by unix socket connection",
+                           K(ret), K(session->get_peer_addr()), K(session->get_client_ip()));
+                  LOG_USER_ERROR(OB_NOT_SUPPORTED, "modify SECURE_FILE_PRIV not by unix socket connection");
                 }
               }
 
