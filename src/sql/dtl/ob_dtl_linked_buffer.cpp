@@ -277,7 +277,7 @@ int ObDtlLinkedBuffer::deserialize(const char *buf, const int64_t data_len, int6
     if (len < 0) {
       ret = OB_ERR_UNEXPECTED;
       SQL_DTL_LOG(WARN, "can't decode object with negative length", K(len));
-    } else if (data_len < len + pos) {
+    } else if (OB_UNLIKELY(pos > data_len || len > data_len - pos)) {
       ret = OB_DESERIALIZE_ERROR;
       SQL_DTL_LOG(WARN, "buf length not enough", K(len), K(pos), K(data_len));
     }
@@ -289,6 +289,11 @@ int ObDtlLinkedBuffer::deserialize(const char *buf, const int64_t data_len, int6
     pos = 0;
 
     OB_UNIS_DECODE(size_);
+    if (OB_SUCC(ret) && OB_UNLIKELY(size_ < 0 || pos > len || size_ > len - pos)) {
+      ret = OB_INVALID_ARGUMENT;
+      SQL_DTL_LOG(WARN, "invalid DTL linked buffer payload size",
+                  K(ret), K(size_), K(pos), K(len));
+    }
     if (OB_SUCC(ret)) {
       buf_ = (char*)buf + pos;
       pos += size_;
