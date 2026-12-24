@@ -370,26 +370,35 @@ public:
   //不包含allocated_chid_ copy，谁申请谁释放
   static int assign(const ObDtlLinkedBuffer &src, ObDtlLinkedBuffer *dst) {
     int ret = OB_SUCCESS;
-    MEMCPY(dst->buf_, src.buf_, src.size_);
-    dst->size_ = src.size_;
-    dst->is_data_msg_ = src.is_data_msg_;
-    dst->seq_no_ = src.seq_no_;
-    dst->tenant_id_ = src.tenant_id_;
-    dst->is_eof_ = src.is_eof_;
-    dst->timeout_ts_ = src.timeout_ts_;
-    dst->pos_ = src.pos_;
-    dst->msg_type_ = src.msg_type_;
-    dst->flags_ = src.flags_;
-    dst->dfo_key_ = src.dfo_key_;
-    dst->use_interm_result_ = src.use_interm_result_;
-    dst->dfo_id_ = src.dfo_id_;
-    dst->sqc_id_ = src.sqc_id_;
-    dst->enable_channel_sync_ = src.enable_channel_sync_;
-    dst->register_dm_info_ = src.register_dm_info_;
-    ret = dst->row_meta_.assign(src.row_meta_);
-    dst->op_info_ = src.op_info_;
-    if (OB_SUCC(ret)) {
-      ret = dst->payload_bufs_.assign(src.payload_bufs_);
+    if (OB_ISNULL(dst)
+        || OB_UNLIKELY(src.size_ < 0)
+        || OB_UNLIKELY(dst->capacity_ < 0 || src.size_ > dst->capacity_)
+        || OB_UNLIKELY(src.size_ > 0 && (OB_ISNULL(src.buf_) || OB_ISNULL(dst->buf_)))) {
+      ret = OB_INVALID_ARGUMENT;
+    } else {
+      if (src.size_ > 0) {
+        MEMCPY(dst->buf_, src.buf_, src.size_);
+      }
+      dst->size_ = src.size_;
+      dst->is_data_msg_ = src.is_data_msg_;
+      dst->seq_no_ = src.seq_no_;
+      dst->tenant_id_ = src.tenant_id_;
+      dst->is_eof_ = src.is_eof_;
+      dst->timeout_ts_ = src.timeout_ts_;
+      dst->pos_ = src.pos_;
+      dst->msg_type_ = src.msg_type_;
+      dst->flags_ = src.flags_;
+      dst->dfo_key_ = src.dfo_key_;
+      dst->use_interm_result_ = src.use_interm_result_;
+      dst->dfo_id_ = src.dfo_id_;
+      dst->sqc_id_ = src.sqc_id_;
+      dst->enable_channel_sync_ = src.enable_channel_sync_;
+      dst->register_dm_info_ = src.register_dm_info_;
+      ret = dst->row_meta_.assign(src.row_meta_);
+      dst->op_info_ = src.op_info_;
+      if (OB_SUCC(ret)) {
+        ret = dst->payload_bufs_.assign(src.payload_bufs_);
+      }
     }
     return ret;
   }
@@ -397,26 +406,31 @@ public:
   int shallow_copy(const ObDtlLinkedBuffer &src)
   {
     int ret = OB_SUCCESS;
-    set_buf(src.buf_, src.capacity_);
-    size_ = src.size_;
-    is_data_msg_ = src.is_data_msg_;
-    seq_no_ = src.seq_no_;
-    tenant_id_ = src.tenant_id_;
-    is_eof_ = src.is_eof_;
-    timeout_ts_ = src.timeout_ts_;
-    pos_ = src.pos_;
-    msg_type_ = src.msg_type_;
-    flags_ = src.flags_;
-    dfo_key_ = src.dfo_key_;
-    dfo_id_ = src.dfo_id_;
-    sqc_id_ = src.sqc_id_;
-    enable_channel_sync_ = src.enable_channel_sync_;
-    register_dm_info_ = src.register_dm_info_;
-    ret = row_meta_.assign(src.row_meta_);
-    if (OB_SUCC(ret)) {
-      ret = payload_bufs_.assign(src.payload_bufs_);
+    if (OB_UNLIKELY(src.size_ < 0
+                    || (src.size_ > 0 && OB_ISNULL(src.buf_)))) {
+      ret = OB_INVALID_ARGUMENT;
+    } else {
+      set_buf(src.buf_, src.capacity_);
+      size_ = src.size_;
+      is_data_msg_ = src.is_data_msg_;
+      seq_no_ = src.seq_no_;
+      tenant_id_ = src.tenant_id_;
+      is_eof_ = src.is_eof_;
+      timeout_ts_ = src.timeout_ts_;
+      pos_ = src.pos_;
+      msg_type_ = src.msg_type_;
+      flags_ = src.flags_;
+      dfo_key_ = src.dfo_key_;
+      dfo_id_ = src.dfo_id_;
+      sqc_id_ = src.sqc_id_;
+      enable_channel_sync_ = src.enable_channel_sync_;
+      register_dm_info_ = src.register_dm_info_;
+      ret = row_meta_.assign(src.row_meta_);
+      if (OB_SUCC(ret)) {
+        ret = payload_bufs_.assign(src.payload_bufs_);
+      }
+      op_info_ = src.op_info_;
     }
-    op_info_ = src.op_info_;
     return ret;
   }
 
