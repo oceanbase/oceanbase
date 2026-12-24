@@ -11,6 +11,8 @@
 #include "observer/omt/ob_tenant_timezone_mgr.h"
 #include "storage/tablelock/ob_lock_inner_connection_util.h"
 #include "storage/ob_inner_tablet_access_service.h"
+#include "share/ob_alive_server_tracer.h"
+#include "lib/container/ob_array.h"
 
 using namespace oceanbase::common;
 using namespace oceanbase::share::schema;
@@ -21,6 +23,50 @@ namespace oceanbase
 {
 namespace obrpc
 {
+
+// Only observers of the local cluster are allowed to use the inner SQL RPC
+// channel. The client-supplied cluster id and operation type are not
+// credentials: authorize the transport peer against the local observer set.
+static int check_inner_sql_rpc_peer(const common::ObAddr &peer,
+                                    const int64_t src_cluster_id)
+{
+  int ret = OB_SUCCESS;
+  bool is_observer = false;
+  const int64_t local_cluster_id = GCONF.cluster_id;
+  if (OB_UNLIKELY(!peer.is_valid())) {
+    ret = OB_OP_NOT_ALLOW;
+    LOG_WARN("inner sql rpc peer is invalid", K(ret), K(peer));
+  } else if (OB_UNLIKELY(OB_INVALID_CLUSTER_ID != src_cluster_id
+                         && local_cluster_id != src_cluster_id)) {
+    ret = OB_PACKET_CLUSTER_ID_NOT_MATCH;
+    LOG_WARN("inner sql rpc from another cluster is rejected", K(ret),
+             K(src_cluster_id), K(local_cluster_id), K(peer));
+  } else if (peer.is_equal_except_port(GCTX.self_addr())) {
+    is_observer = true;
+  } else if (OB_ISNULL(GCTX.server_tracer_)) {
+    ret = OB_OP_NOT_ALLOW;
+    LOG_WARN("server tracer is NULL, reject inner sql rpc", K(ret), K(peer));
+  } else {
+    common::ObArray<common::ObAddr> servers;
+    if (OB_FAIL(GCTX.server_tracer_->get_active_server_list(servers))) {
+      LOG_WARN("get active server list failed", K(ret));
+    } else {
+      for (int64_t i = 0; OB_SUCC(ret) && i < servers.count(); ++i) {
+        if (peer.is_equal_except_port(servers.at(i))) {
+          is_observer = true;
+          break;
+        }
+      }
+      if (OB_SUCC(ret) && !is_observer) {
+        ret = OB_OP_NOT_ALLOW;
+        LOG_WARN("inner sql rpc peer is not an observer of this cluster", K(ret),
+                 K(peer), K(local_cluster_id), K(src_cluster_id));
+      }
+    }
+  }
+  return ret;
+}
+
 
 int ObInnerSqlRpcP::process_start_transaction(
     sqlclient::ObISQLConnection *conn,
@@ -263,7 +309,15 @@ int ObInnerSqlRpcP::process()
   sql::ObFreeSessionCtx free_session_ctx;
   sql::ObSQLSessionInfo *tmp_session = NULL; // session got from session_mgr_
 
-  if (OB_ISNULL(gctx_.res_inner_conn_pool_)) {
+  if ((ObInnerSQLTransmitArg::OPERATION_TYPE_EXECUTE_WRITE == transmit_arg.get_operation_type()
+               || ObInnerSQLTransmitArg::OPERATION_TYPE_START_TRANSACTION == transmit_arg.get_operation_type()
+               || ObInnerSQLTransmitArg::OPERATION_TYPE_REGISTER_MDS == transmit_arg.get_operation_type()
+               || ObInnerSQLTransmitArg::OPERATION_TYPE_INNER_TABLET_WRITE == transmit_arg.get_operation_type()
+               || ObInnerSQLTransmitArg::OPERATION_TYPE_COMMIT == transmit_arg.get_operation_type()
+               || ObInnerSQLTransmitArg::OPERATION_TYPE_ROLLBACK == transmit_arg.get_operation_type())
+               && OB_FAIL(check_inner_sql_rpc_peer(get_peer(), get_src_cluster_id()))) {
+    LOG_WARN("reject unauthorized inner sql write rpc", K(ret), K(get_peer()), K(transmit_arg));
+  } else if (OB_ISNULL(gctx_.res_inner_conn_pool_)) {
     ret = OB_ERR_UNEXPECTED;
     LOG_WARN("null ptr",  K(ret), K(gctx_.sql_proxy_));
   } else if (!gctx_.res_inner_conn_pool_->is_inited()) {
