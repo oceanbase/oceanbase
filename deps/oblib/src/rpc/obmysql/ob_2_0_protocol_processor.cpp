@@ -274,7 +274,8 @@ int Ob20ProtocolProcessor::decode_extra_info(const Ob20ProtocolHeader &hdr,
     // extra_info:
     // extra_len, key(ObObj), value(ObObj), key, value, ..., key, value
     ObMySQLUtil::get_uint4(payload_start, extra_info.extra_len_);
-    if ((0 == extra_info.extra_len_) || (extra_info.extra_len_ > hdr.payload_len_)) {
+    if ((0 == extra_info.extra_len_)
+        || (extra_info.extra_len_ + OB20_PROTOCOL_EXTRA_INFO_LENGTH > hdr.payload_len_)) {
       ret = OB_ERR_UNEXPECTED;
       LOG_ERROR("invalid extra_len", K(extra_info.extra_len_), K(hdr), K(ret));
     } else {
@@ -347,7 +348,8 @@ int Ob20ProtocolProcessor::decode_new_extra_info(const Ob20ProtocolHeader &hdr,
     // extra_len, (extra_info_key, len, val), ..., (extra_info_key, len, val)
     extra_info.reset();
     ObMySQLUtil::get_uint4(payload_start, extra_info.extra_len_);
-    if ((0 == extra_info.extra_len_) || (extra_info.extra_len_ > hdr.payload_len_)) {
+    if ((0 == extra_info.extra_len_)
+        || (extra_info.extra_len_ + OB20_PROTOCOL_EXTRA_INFO_LENGTH > hdr.payload_len_)) {
       ret = OB_ERR_UNEXPECTED;
       LOG_ERROR("invalid extra_len", K(extra_info.extra_len_), K(hdr), K(ret));
     } else {
