@@ -1052,13 +1052,13 @@ int ObUserDefinedType::base_type_serialize_for_text(ObObj* obj,
       OX (dst_pos += (lob_string.length() * 2 + 1));
     } else {
       CK (obj->is_clob());
+      OZ (ObMySQLUtil::store_length(dst, dst_len, lob_string.length(), dst_pos));
       if (OB_SUCC(ret)) {
-        if (lob_string.length() > dst_len) {
+        if (lob_string.length() > dst_len - dst_pos) {
           ret = OB_SIZE_OVERFLOW;
-          LOG_WARN("buffer length is not enough. ", K(ret), K(lob_string.length()), K(dst_len));
+          LOG_WARN("buffer length is not enough. ", K(ret), K(lob_string.length()), K(dst_len), K(dst_pos));
         }
       }
-      OZ (ObMySQLUtil::store_length(dst, dst_len, lob_string.length(), dst_pos));
       OX (MEMCPY(dst + dst_pos, lob_string.ptr(), lob_string.length()));
       OX (dst_pos += lob_string.length());
     }
