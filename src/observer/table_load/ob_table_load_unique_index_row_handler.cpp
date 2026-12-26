@@ -161,7 +161,9 @@ int ObTableLoadUniqueIndexRowHandler::handle_update_row(
       LOG_WARN("unexpected dup action", KR(ret), K_(dup_action));
     }
     // mark result row is ack
-    const_cast<ObDirectLoadExternalRow *>(result_row)->is_ack_ = true;
+    if (OB_SUCC(ret)) {
+      const_cast<ObDirectLoadExternalRow *>(result_row)->is_ack_ = true;
+    }
     // 删除其他行
     for (int64_t i = 0; OB_SUCC(ret) && i < rows.count(); i++) {
       const ObDirectLoadExternalRow *row = rows.at(i);
@@ -221,7 +223,9 @@ int ObTableLoadUniqueIndexRowHandler::handle_update_row(
       LOG_WARN("unexpected dup action", KR(ret), K_(dup_action));
     }
     // mark result row is ack
-    const_cast<ObDirectLoadMultipleDatumRow *>(result_row)->is_ack_ = true;
+    if (OB_SUCC(ret)) {
+      const_cast<ObDirectLoadMultipleDatumRow *>(result_row)->is_ack_ = true;
+    }
     // 删除其他行
     for (int64_t i = 0; OB_SUCC(ret) && i < rows.count(); i++) {
       const ObDirectLoadMultipleDatumRow *row = rows.at(i);

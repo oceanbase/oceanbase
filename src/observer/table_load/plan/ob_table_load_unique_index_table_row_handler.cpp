@@ -141,7 +141,9 @@ int ObTableLoadUniqueIndexTableInsertRowHandler::handle_update_row(
       LOG_WARN("unexpected dup action", KR(ret), K_(dup_action));
     }
     // mark result row is ack
-    const_cast<ObDirectLoadExternalRow *>(row)->is_ack_ = true;
+    if (OB_SUCC(ret)) {
+      const_cast<ObDirectLoadExternalRow *>(row)->is_ack_ = true;
+    }
   }
   if (OB_SUCC(ret)) {
     if (OB_FAIL(push_update_row(tablet_id, rows, row))) {
@@ -194,7 +196,9 @@ int ObTableLoadUniqueIndexTableInsertRowHandler::handle_update_row(
       LOG_WARN("unexpected dup action", KR(ret), K_(dup_action));
     }
     // mark result row is ack
-    const_cast<ObDirectLoadMultipleDatumRow *>(row)->is_ack_ = true;
+    if (OB_SUCC(ret)) {
+      const_cast<ObDirectLoadMultipleDatumRow *>(row)->is_ack_ = true;
+    }
   }
   if (OB_SUCC(ret)) {
     if (OB_FAIL(push_update_row(rows, row))) {
