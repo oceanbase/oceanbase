@@ -31,6 +31,7 @@ protected:
   const ObMicroBlockHeader *block_header_;
   const char *data_begin_;
   const int32_t *index_data_;
+  int64_t row_data_size_; // size of the buffer starting from data_begin_
   bool is_inited_;
 };
 

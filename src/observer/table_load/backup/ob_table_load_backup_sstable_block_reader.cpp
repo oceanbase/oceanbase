@@ -111,6 +111,9 @@ int ObTableLoadBackupSSTableBlockReader::init_backup_common_header()
     if (OB_ISNULL(backup_common_header_)) {
       ret = OB_ERR_UNEXPECTED;
       LOG_WARN("unexpected null", KR(ret));
+    } else if (OB_UNLIKELY(buf_size_ - pos_ < static_cast<int64_t>(sizeof(ObBackupCommonHeader)))) {
+      ret = OB_BUF_NOT_ENOUGH;
+      LOG_WARN("buf not enough for backup common header", KR(ret), K(buf_size_), K(pos_));
     } else if (FALSE_IT(pos_ += sizeof(ObBackupCommonHeader))) {
     } else if (OB_FAIL(backup_common_header_->check_valid())) {
       LOG_WARN("fail to check valid", KR(ret),  K(*backup_common_header_));
@@ -203,9 +206,13 @@ int ObTableLoadBackupSSTableBlockReader::init_macro_block_common_header()
 int ObTableLoadBackupSSTableBlockReader::inner_init_data_block()
 {
   int ret = OB_SUCCESS;
-  sstable_macro_block_header_ = reinterpret_cast<const ObSSTableMacroBlockHeader*>(macro_block_buf_ + macro_block_buf_pos_);
-  macro_block_buf_pos_ += sizeof(ObSSTableMacroBlockHeader);
-  if (OB_UNLIKELY(!sstable_macro_block_header_->is_valid())) {
+  if (OB_UNLIKELY(macro_block_buf_size_ - macro_block_buf_pos_ < static_cast<int64_t>(sizeof(ObSSTableMacroBlockHeader)))) {
+    ret = OB_BUF_NOT_ENOUGH;
+    LOG_WARN("buf not enough for sstable macro block header", KR(ret), K(macro_block_buf_size_), K(macro_block_buf_pos_));
+  } else if (FALSE_IT(sstable_macro_block_header_ =
+      reinterpret_cast<const ObSSTableMacroBlockHeader*>(macro_block_buf_ + macro_block_buf_pos_))) {
+  } else if (FALSE_IT(macro_block_buf_pos_ += sizeof(ObSSTableMacroBlockHeader))) {
+  } else if (OB_UNLIKELY(!sstable_macro_block_header_->is_valid())) {
     ret = OB_ERR_UNEXPECTED;
     LOG_WARN("unexpected invalid sstable macro block header", KR(ret), KPC(sstable_macro_block_header_));
   } else {
@@ -224,6 +231,9 @@ int ObTableLoadBackupSSTableBlockReader::inner_init_data_block()
     if (sstable_macro_block_header_->micro_block_data_offset_ != macro_block_buf_pos_) {
       ret = OB_ERR_UNEXPECTED;
       LOG_WARN("incorrect data offset", KR(ret), K(macro_block_buf_pos_), K(*sstable_macro_block_header_));
+    } else if (OB_UNLIKELY(macro_block_buf_pos_ > macro_block_buf_size_)) {
+      ret = OB_BUF_NOT_ENOUGH;
+      LOG_WARN("buf not enough for column arrays", KR(ret), K(macro_block_buf_pos_), K(macro_block_buf_size_), K(column_cnt));
     }
     for (int64_t i = 0; OB_SUCC(ret) && i < column_cnt; ++i) {
       ObColDesc col_desc;
@@ -252,7 +262,10 @@ int ObTableLoadBackupSSTableBlockReader::inner_init_lob_block()
 {
   int ret = OB_SUCCESS;
   const ObLobMacroBlockHeader *lob_header = reinterpret_cast<const ObLobMacroBlockHeader*>(macro_block_buf_ + macro_block_buf_pos_);
-  if (OB_UNLIKELY(!lob_header->is_valid())) {
+  if (OB_UNLIKELY(macro_block_buf_size_ - macro_block_buf_pos_ < static_cast<int64_t>(sizeof(ObLobMacroBlockHeader)))) {
+    ret = OB_BUF_NOT_ENOUGH;
+    LOG_WARN("buf not enough for lob macro block header", KR(ret), K(macro_block_buf_size_), K(macro_block_buf_pos_));
+  } else if (OB_UNLIKELY(!lob_header->is_valid())) {
     ret = OB_ERR_UNEXPECTED;
     LOG_WARN("unexpected invalid lob macro block header", KR(ret), KPC(lob_header));
   } else {
@@ -312,7 +325,18 @@ int ObTableLoadBackupSSTableBlockReader::get_next_micro_block(const ObMicroBlock
     const char *payload_buf = nullptr;
     int64_t payload_size = 0;
     bool is_compressed = false;
-    if (macro_block_common_header_.is_sstable_data_block()) {
+    const bool use_meta_v2 = backup_version_ == ObTableLoadBackupVersion::V_2_X_LOG ||
+                             backup_version_ == ObTableLoadBackupVersion::V_2_X_PHY;
+    const int64_t index_offset = use_meta_v2 ? macro_block_meta_v2_.micro_block_index_offset_
+                                             : sstable_macro_block_header_->micro_block_index_offset_;
+    const int64_t index_size = macro_block_common_header_.is_sstable_data_block() ? sizeof(ObMicroBlockIndex)
+                                                                                  : sizeof(ObLobMicroBlockIndex);
+    // both the current and the next index are needed to locate a micro block
+    if (OB_UNLIKELY(index_offset < 0 || index_offset > macro_block_buf_size_ ||
+                    (cur_block_idx_ + 2) * index_size > macro_block_buf_size_ - index_offset)) {
+      ret = OB_BUF_NOT_ENOUGH;
+      LOG_WARN("micro block index is out of buffer", KR(ret), K(index_offset), K(cur_block_idx_), K(macro_block_buf_size_));
+    } else if (macro_block_common_header_.is_sstable_data_block()) {
       if (backup_version_ == ObTableLoadBackupVersion::V_2_X_LOG || backup_version_ == ObTableLoadBackupVersion::V_2_X_PHY) {
         micro_indexes_ = reinterpret_cast<const ObMicroBlockIndex *>(macro_block_buf_ + macro_block_meta_v2_.micro_block_index_offset_);
         micro_block_buf = macro_block_buf_ + micro_indexes_[cur_block_idx_].data_offset_ + macro_block_meta_v2_.micro_block_data_offset_;
@@ -333,7 +357,13 @@ int ObTableLoadBackupSSTableBlockReader::get_next_micro_block(const ObMicroBlock
       micro_block_size = lob_micro_indexes_[cur_block_idx_ + 1].data_offset_ - lob_micro_indexes_[cur_block_idx_].data_offset_;
       header_magic = LOB_MICRO_BLOCK_HEADER_MAGIC;
     }
-    if (OB_FAIL(header.deserialize(micro_block_buf, micro_block_size, micro_block_pos))) {
+    if (OB_FAIL(ret)) {
+    } else if (OB_UNLIKELY(micro_block_buf < macro_block_buf_ || micro_block_size <= 0 ||
+                           micro_block_size > macro_block_buf_size_ - (micro_block_buf - macro_block_buf_))) {
+      ret = OB_BUF_NOT_ENOUGH;
+      LOG_WARN("micro block is out of buffer", KR(ret), K(cur_block_idx_), KP(micro_block_buf), KP(macro_block_buf_),
+          K(micro_block_size), K(macro_block_buf_size_));
+    } else if (OB_FAIL(header.deserialize(micro_block_buf, micro_block_size, micro_block_pos))) {
       LOG_WARN("fail to deserialize record header", KR(ret));
     } else if (OB_FAIL(header.check_and_get_record(micro_block_buf, micro_block_size, header_magic, payload_buf, payload_size))) {
       LOG_WARN("micro block data is corrupted", KR(ret), KP(micro_block_buf), K(micro_block_size));
