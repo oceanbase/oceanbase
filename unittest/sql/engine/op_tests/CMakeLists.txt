@@ -16,6 +16,27 @@ endif()
 file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/test_data
      DESTINATION ${CMAKE_BINARY_DIR})
 
+# Generate the repetitive streaming and multi-batch inputs once for both
+# working directories instead of checking in 10,100 rows of test data.
+function(generate_material_test_data)
+  set(stream_rows "")
+  foreach(i RANGE 1 100)
+    string(APPEND stream_rows "${i},${i}.5,row_${i}\n")
+  endforeach()
+
+  set(batch_rows "# type: int,int\n")
+  foreach(i RANGE 1 10000)
+    string(APPEND batch_rows "${i},${i}0\n")
+  endforeach()
+
+  foreach(dir IN ITEMS "${CMAKE_CURRENT_BINARY_DIR}" "${CMAKE_BINARY_DIR}")
+    file(WRITE "${dir}/test_data/100_rows.csv" "${stream_rows}")
+    file(WRITE "${dir}/test_data/10k_rows.csv" "${batch_rows}")
+  endforeach()
+endfunction()
+
+generate_material_test_data()
+
 # Phase 1: Core infrastructure tests
 sql_unittest(test_material_op
   test_material_op.cpp

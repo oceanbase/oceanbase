@@ -1,0 +1,4 @@
+# type: int,double,varchar(32)
+1,3.14,hello
+2,-0.5,sort
+3,0.0,aggregate
