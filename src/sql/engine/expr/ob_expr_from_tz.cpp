@@ -71,7 +71,10 @@ int ObExprFromTz::eval_from_tz_val(const ObOTimestampData &in_ts_val,
     out_ts_val.time_us_ -= (offset_sec * USECS_PER_SEC);
   }
 
-  if (OB_ERR_UNKNOWN_TIME_ZONE == ret) {
+  if (OB_ERR_UNKNOWN_TIME_ZONE == ret
+      && OB_UNLIKELY(trimed_tz_str.length() >= OB_MAX_TZ_NAME_LEN)) {
+    LOG_WARN("time zone name is too long", K(ret), K(trimed_tz_str.length()));
+  } else if (OB_ERR_UNKNOWN_TIME_ZONE == ret) {
     ObTime ob_time(DT_TYPE_ORACLE_TTZ);
     MEMCPY(ob_time.tz_name_, trimed_tz_str.ptr(), trimed_tz_str.length());
     ob_time.tz_name_[trimed_tz_str.length()] = '\0';
