@@ -2580,7 +2580,7 @@ int ObBackupUtils::check_passwd(const char *passwd_array, const char *passwd)
     // empty password no need check
   } else if (OB_ISNULL(STRSTR(passwd_array, passwd))) {
     ret = OB_BACKUP_INVALID_PASSWORD;
-    LOG_WARN("no valid passwd found", K(ret), K(passwd_array), K(passwd));
+    LOG_WARN("no valid passwd found", K(ret));
   }
   return ret;
 }
@@ -3826,7 +3826,7 @@ int ObBackupJobAttr::assign(const ObBackupJobAttr &other)
   } else if (OB_FAIL(description_.assign(other.description_))) {
     LOG_WARN("failed to assign description", K(ret), K(other.description_));
   } else if (OB_FAIL(passwd_.assign(other.passwd_))) {
-    LOG_WARN("failed to assign passwd", K(ret), K(other.passwd_));
+    LOG_WARN("failed to assign passwd", K(ret));
   } else if (OB_FAIL(executor_tenant_id_.assign(other.executor_tenant_id_))) {
     LOG_WARN("failed to assign backup tenant id", K(ret), K(other.executor_tenant_id_));
   } else if (OB_FAIL(comment_.assign(other.comment_))) {
@@ -4475,7 +4475,7 @@ int ObBackupSetFileDesc::check_passwd(const char *passwd_array) const
 {
   int ret = OB_SUCCESS;
   if (OB_FAIL(ObBackupUtils::check_passwd(passwd_array, passwd_.ptr()))) {
-    LOG_WARN("failed to check passwd", KR(ret), K(passwd_array), K(passwd_));
+    LOG_WARN("failed to check passwd", KR(ret));
   }
   return ret;
 }
@@ -4539,7 +4539,7 @@ int64_t ObBackupSetFileDesc::to_string(char *min_restore_scn_str_buf,  char *buf
     ObQuoteSzString cluster_version_display(cluster_version_str);
     J_KV(K_(backup_set_id), K_(incarnation), K_(tenant_id), K_(dest_id), K_(backup_type), K_(plus_archivelog),
       K_(date), K_(prev_full_backup_set_id), K_(prev_inc_backup_set_id), K_(stats), K_(start_time), K_(end_time),
-      K_(status), K_(result), K_(encryption_mode), K_(passwd), K_(file_status), K_(backup_path), K_(start_replay_scn),
+      K_(status), K_(result), K_(encryption_mode), K_(file_status), K_(backup_path), K_(start_replay_scn),
       K_(min_restore_scn), K(min_restore_scn_display), K(tenant_compatible_display), K_(backup_compatible), K_(data_turn_id), K_(meta_turn_id),
       K(cluster_version_display), K_(consistent_scn), K_(is_shared_storage_mode));
     J_OBJ_END();
@@ -5296,7 +5296,7 @@ int ObBackupDestAttributeParser::parse_access_info(const ObString &str, ObBackup
     LOG_WARN("input str is empty", KR(ret));
   } else if (OB_UNLIKELY(str.length() >= OB_MAX_BACKUP_STORAGE_INFO_LENGTH)) {
     ret = OB_SIZE_OVERFLOW;
-    OB_LOG(WARN, "the str too long", "len", str.length(), K(str), KR(ret));
+    OB_LOG(WARN, "the str too long", "len", str.length(), KR(ret));
   } else {
     char tmp[OB_MAX_BACKUP_STORAGE_INFO_LENGTH] = { 0 };
     char *token = nullptr;
@@ -5312,11 +5312,11 @@ int ObBackupDestAttributeParser::parse_access_info(const ObString &str, ObBackup
         break;
       } else if (0 == strncmp(ACCESS_ID, token, strlen(ACCESS_ID))) {
         if (OB_FAIL(set_access_info_(ACCESS_ID, token, access_info.access_id_, OB_MAX_BACKUP_ACCESSID_LENGTH))) {
-          LOG_WARN("fail to set access id", KR(ret), K(token));
+          LOG_WARN("fail to set access id", KR(ret));
         }
       } else if (0 == strncmp(ACCESS_KEY, token, strlen(ACCESS_KEY))) {
         if (OB_FAIL(set_access_info_(ACCESS_KEY, token, access_info.access_key_, OB_MAX_BACKUP_ACCESSKEY_LENGTH))) {
-          LOG_WARN("fail to set access key", KR(ret), KS(token));
+          LOG_WARN("fail to set access key", KR(ret));
         }
       } else {
         ret = OB_INVALID_ARGUMENT;
@@ -5339,10 +5339,10 @@ int ObBackupDestAttributeParser::set_access_info_(const char *prefix, const char
   } else if (FALSE_IT(token_len = STRLEN(token))) {
   } else if (OB_UNLIKELY(prefix_len <= 0 || token_len <= 0)) {
     ret = OB_INVALID_ARGUMENT;
-    LOG_WARN("prefix or token is empty", KR(ret), K(prefix), K(token));
+    LOG_WARN("prefix or token is empty", KR(ret), K(prefix));
   } else if (0 != strncmp(prefix, token, prefix_len)) { // prefix not matches
     ret = OB_INVALID_ARGUMENT;
-    LOG_WARN("prefix does not match", KR(ret), K(prefix), K(token));
+    LOG_WARN("prefix does not match", KR(ret), K(prefix));
   } else {
     const int64_t require_len = token_len - prefix_len + 1;
     if (OB_UNLIKELY(require_len > output_len)) {

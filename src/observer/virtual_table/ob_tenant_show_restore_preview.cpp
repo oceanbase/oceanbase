@@ -82,7 +82,7 @@ int ObTenantShowRestorePreview::init()
     SHARE_LOG(WARN, "failed to parse restore timestamp from session", KR(ret));
   } else if (OB_FAIL(rootserver::ObRestoreUtil::get_restore_source(false/*check_passwd*/, only_contain_backup_set_,
       tenant_path_array, backup_passwd, restore_scn_, backup_set_list_, backup_piece_list_, log_path_list_))) {
-    SHARE_LOG(WARN, "failed to get restore source", K(ret), K(restore_scn_), K(backup_passwd));
+    SHARE_LOG(WARN, "failed to get restore source", K(ret), K(restore_scn_));
   } else {
     idx_ = 0;
     total_cnt_ = backup_set_list_.count() + backup_piece_list_.count();

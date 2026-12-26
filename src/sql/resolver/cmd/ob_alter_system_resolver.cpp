@@ -3407,7 +3407,7 @@ int ObChangeExternalStorageDestResolver::resolve(const ParseNode &parse_tree)
             }
           }
           if (FAILEDx(stmt->get_rpc_arg().items_.push_back(item))) {
-            LOG_WARN("add config item failed", K(ret), K(item));
+            LOG_WARN("add config item failed", K(ret), "name", item.name_);
           }
         }
       }
@@ -4862,7 +4862,7 @@ int ObPhysicalRestoreTenantResolver::resolve_decryption_passwd(
     LOG_WARN("fail to get user variable", K(ret));
   } else {
     arg.passwd_array_ = value.get_varchar();
-    LOG_INFO("succeed to resolve_decryption_passwd", "passwd", arg.passwd_array_);
+    LOG_INFO("succeed to resolve_decryption_passwd");
   }
 
   return ret;
@@ -6555,13 +6555,13 @@ int ObBackupSetEncryptionResolver::resolve(const ParseNode &parse_tree)
     const ObString passwd(parse_tree.children_[1]->str_len_, parse_tree.children_[1]->str_value_);
     const uint64_t tenant_id = session_info_->get_login_tenant_id();
 
-    LOG_INFO("resolve set encryption", K(mode), K(passwd));
+    LOG_INFO("resolve set encryption", K(mode));
 
     if (NULL == (stmt = create_stmt<ObBackupSetEncryptionStmt>())) {
       ret = OB_ALLOCATE_MEMORY_FAILED;
       LOG_ERROR("create ObBackupSetEncryptionStmt failed", K(ret));
     } else if (OB_FAIL(stmt->set_param(mode, passwd))) {
-      LOG_WARN("Failed to set param", K(ret), K(mode), K(passwd), KP(session_info_));
+      LOG_WARN("Failed to set param", K(ret), K(mode), KP(session_info_));
     }
     stmt_ = stmt;
   }
@@ -6605,7 +6605,7 @@ int ObBackupSetDecryptionResolver::resolve(const ParseNode &parse_tree)
     ParseNode *node = passwd_list->children_[i];
     const ObString passwd(node->str_len_, node->str_value_);
     if (OB_FAIL(stmt->add_passwd(passwd))) {
-      LOG_WARN("failed to add passwd", K(ret), K(i), K(passwd));
+      LOG_WARN("failed to add passwd", K(ret), K(i));
     }
   }
 
@@ -7137,7 +7137,7 @@ int ObRecoverTableResolver::resolve_backup_set_pwd_(common::ObString &pwd)
     LOG_WARN("fail to get user variable", K(ret));
   } else {
     pwd = value.get_varchar();
-    LOG_INFO("succeed to resolve_decryption_passwd", "passwd", pwd);
+    LOG_INFO("succeed to resolve_decryption_passwd");
   }
   return ret;
 }

@@ -4366,20 +4366,23 @@ int ObService::ob_admin_unlock_member_list(
 int ObService::change_external_storage_dest(obrpc::ObAdminSetConfigArg &arg)
 {
   int ret = OB_SUCCESS;
+  common::ObString event_path;
   if (!inited_) {
     ret = OB_NOT_INIT;
     LOG_WARN("not init", K(ret));
   } else if (!arg.is_valid()) {
     ret = OB_INVALID_ARGUMENT;
-    LOG_WARN("invalid arg", K(arg), K(ret));
+    LOG_WARN("invalid arg", "item_count", arg.items_.count(), K(ret));
   } else if (3 != arg.items_.count()) {
     ret = OB_INVALID_ARGUMENT;
-    LOG_WARN("invalid arg", K(arg), K(ret));
+    LOG_WARN("invalid arg", "item_count", arg.items_.count(), K(ret));
   } else {
     const uint64_t tenant_id = gen_user_tenant_id(arg.items_.at(0).exec_tenant_id_);
     const common::ObFixedLengthString<common::OB_MAX_CONFIG_VALUE_LEN> &path = arg.items_.at(0).value_;
     const common::ObFixedLengthString<common::OB_MAX_CONFIG_VALUE_LEN> &access_info = arg.items_.at(1).value_;
     const common::ObFixedLengthString<common::OB_MAX_CONFIG_VALUE_LEN> &attribute = arg.items_.at(2).value_;
+
+    event_path = path.str();
 
     ObChangeExternalStorageDestMgr change_mgr;
     const bool has_access_info = !access_info.is_empty();
@@ -4397,17 +4400,17 @@ int ObService::change_external_storage_dest(obrpc::ObAdminSetConfigArg &arg)
     } else if (OB_FAIL(change_mgr.init(tenant_id, path, *GCTX.sql_proxy_))) {
       LOG_WARN("failed to init change_external_storage_dest_mgr", K(ret));
     } else if (has_access_info && OB_FAIL(change_mgr.set_authorization(access_info.str()))) {
-      LOG_WARN("failed to set authorization", K(ret), K(access_info));
+      LOG_WARN("failed to set authorization", K(ret));
     } else if (has_attribute && OB_FAIL(change_mgr.set_attribute(attribute.str()))) {
       LOG_WARN("failed to set attribute", K(ret), K(attribute));
     } else if (OB_FAIL(change_mgr.change_external_storage_dest())) {
       LOG_WARN("failed to change external storage dest", K(ret));
     } else {
-      LOG_INFO("admin change external storage dest", K(arg));
+      LOG_INFO("admin change external storage dest", K(tenant_id), K(path), K(attribute));
     }
   }
 
-  ROOTSERVICE_EVENT_ADD("root_service", "change_external_storage_dest", K(ret), K(arg));
+  ROOTSERVICE_EVENT_ADD("root_service", "change_external_storage_dest", K(ret), "path", event_path);
   return ret;
 }
 

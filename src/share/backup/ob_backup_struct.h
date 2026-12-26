@@ -1593,7 +1593,7 @@ public:
   const char *get_plus_archivelog_str() const;
   TO_STRING_KV(K_(job_id), K_(tenant_id), K_(incarnation_id), K_(backup_set_id), K_(initiator_tenant_id), K_(initiator_job_id),
       K_(executor_tenant_id), K_(plus_archivelog), K_(backup_level), K_(backup_type), K_(encryption_mode),
-      K_(passwd), K_(backup_path), K_(description), K_(start_ts), K_(end_ts), K_(status), K_(result), K_(can_retry), K_(retry_count),
+      K_(backup_path), K_(description), K_(start_ts), K_(end_ts), K_(status), K_(result), K_(can_retry), K_(retry_count),
       K_(comment));
   int64_t job_id_;
   uint64_t tenant_id_;
@@ -1648,7 +1648,7 @@ public:
   int assign(const ObBackupSetTaskAttr &other);
   TO_STRING_KV(K_(task_id), K_(tenant_id), K_(incarnation_id), K_(job_id), K_(backup_set_id), K_(start_ts), K_(end_ts),
       K_(start_scn), K_(end_scn), K_(user_ls_start_scn), K_(data_turn_id), K_(meta_turn_id), K_(minor_turn_id),
-      K_(major_turn_id), K_(status), K_(encryption_mode), K_(passwd), K_(stats), K_(backup_path), K_(retry_cnt), K_(result),
+      K_(major_turn_id), K_(status), K_(encryption_mode), K_(stats), K_(backup_path), K_(retry_cnt), K_(result),
       K_(comment), K_(extra_info));
   int64_t task_id_;
   uint64_t tenant_id_;
@@ -1816,7 +1816,7 @@ public:
 
   TO_STRING_KV(K_(backup_set_id), K_(incarnation), K_(tenant_id), K_(dest_id), K_(backup_type), K_(plus_archivelog),
       K_(date), K_(prev_full_backup_set_id), K_(prev_inc_backup_set_id), K_(stats), K_(start_time), K_(end_time),
-      K_(status), K_(result), K_(encryption_mode), K_(passwd), K_(file_status), K_(backup_path), K_(start_replay_scn),
+      K_(status), K_(result), K_(encryption_mode), K_(file_status), K_(backup_path), K_(start_replay_scn),
       K_(min_restore_scn), K_(tenant_compatible), K_(backup_compatible), K_(data_turn_id), K_(meta_turn_id),
       K_(cluster_version), K_(consistent_scn), K_(is_shared_storage_mode));
   int64_t to_string(char *min_restore_scn_display, char *buf, int64_t buf_len) const;

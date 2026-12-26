@@ -34,14 +34,14 @@ int ObBackupSetEncryptionStmt::set_param(const int64_t mode, const common::ObStr
     ret = OB_INVALID_ARGUMENT;
     COMMON_LOG(WARN, "invalid args", K(ret), K(mode), K(mode_));
   } else if (OB_FAIL(ObEncryptedHelper::encrypt_passwd_to_stage2(passwd, encrypted_str))) {
-    COMMON_LOG(WARN, "failed to encrypted passwd", K(ret), K(passwd));
+    COMMON_LOG(WARN, "failed to encrypted passwd", K(ret));
   } else if (OB_FAIL(databuff_printf(passwd_buf_,
                                      sizeof(passwd_buf_),
                                      pos,
                                      "%.*s",
                                      encrypted_str.length(),
                                      encrypted_str.ptr()))) {
-    COMMON_LOG(WARN, "failed to format passwd_buf", K(ret), K(encrypted_str));
+    COMMON_LOG(WARN, "failed to format passwd_buf", K(ret));
   } else {
     encrypted_passwd_.assign_ptr(passwd_buf_, pos);
   }
@@ -96,18 +96,18 @@ int ObBackupSetDecryptionStmt::add_passwd(const ObString &passwd)
 
   if (pos_ != 0) {
     if (FAILEDx(databuff_printf(passwd_array_, sizeof(passwd_array_), pos_, ","))) {
-      COMMON_LOG(WARN, "failed to comma", K(ret), K_(pos), K_(passwd_array));
+      COMMON_LOG(WARN, "failed to comma", K(ret), K_(pos));
     }
   }
 
   if (FAILEDx(ObEncryptedHelper::encrypt_passwd_to_stage2(passwd, encrypted_passwd))) {
-    COMMON_LOG(WARN, "failed to encrypted passwd", K(ret), K(passwd));
+    COMMON_LOG(WARN, "failed to encrypted passwd", K(ret));
   } else if (OB_FAIL(databuff_printf(passwd_array_, sizeof(passwd_array_), pos_, "%.*s",
       encrypted_passwd.length(), encrypted_passwd.ptr()))) {
-    COMMON_LOG(WARN, "failed to add passwd", K(ret), K_(pos), K_(passwd_array));
+    COMMON_LOG(WARN, "failed to add passwd", K(ret), K_(pos));
   }
 
-  COMMON_LOG(INFO, "add passwd", K(passwd), K(encrypted_passwd), K_(passwd_array));
+  COMMON_LOG(INFO, "add passwd", K(ret), K_(pos));
 
   return ret;
 }

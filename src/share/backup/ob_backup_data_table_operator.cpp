@@ -493,7 +493,7 @@ int ObBackupSetFileOperator::do_parse_backup_set_(ObMySQLResult &result, ObBacku
   } else if (OB_FAIL(backup_set_desc.backup_path_.assign(backup_path))) {
     LOG_WARN("[DATA_BACKUP]failed to set backup path", K(ret), K(backup_path));
   } else if (OB_FAIL(backup_set_desc.passwd_.assign(passwd))) {
-    LOG_WARN("[DATA_BACKUP]failed to set passwd", K(ret), K(passwd));
+    LOG_WARN("[DATA_BACKUP]failed to set passwd", K(ret));
   } else if (OB_FAIL(backup_set_desc.backup_type_.set_backup_type(backup_type_str))) {
     LOG_WARN("[DATA_BACKUP]failed to set backup_type", K(ret), K(backup_type_str));
   } else if (OB_FAIL(ObClusterVersion::get_version(tenant_version_str, backup_set_desc.tenant_compatible_))) {
@@ -1137,7 +1137,7 @@ int ObBackupJobOperator::do_parse_job_result_(
   } else if (OB_FAIL(job.status_.set_status(status_str))) {
     LOG_WARN("[DATA_BACKUP]failed to set status", K(ret), K(status_str));
   } else if (OB_FAIL(job.passwd_.assign(passwd))) {
-    LOG_WARN("[DATA_BACKUP]failed to set passwd", K(ret), K(passwd));
+    LOG_WARN("[DATA_BACKUP]failed to set passwd", K(ret));
   } else if (OB_FAIL(job.backup_type_.set_backup_type(backup_type_str))) {
     LOG_WARN("[DATA_BACKUP]failed to set backup_type", K(ret), K(backup_type_str));
   } else if (OB_FAIL(job.set_plus_archivelog(plus_archivelog))) {

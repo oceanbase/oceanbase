@@ -1964,12 +1964,10 @@ int ObChangeExternalStorageDestExecutor::execute(ObExecContext &ctx, ObChangeExt
     LOG_WARN("get svr rpc proxy failed", K(task_exec_ctx));
   } else {
     const ObAdminSetConfigArg &rpc_arg = stmt.get_rpc_arg();
-    ObCStringHelper helper;
-    const char *rpc_arg_cstr = helper.convert(rpc_arg);
     if (OB_FAIL(svr_rpc->change_external_storage_dest(rpc_arg))) {
-      LOG_WARN("change external storage dest rpc failed", K(ret), KS(rpc_arg_cstr));
+      LOG_WARN("change external storage dest rpc failed", K(ret));
     } else {
-      LOG_INFO("change external storage dest rpc", KS(rpc_arg_cstr));
+      LOG_INFO("change external storage dest rpc");
     }
   }
 
@@ -3380,9 +3378,9 @@ int ObBackupSetEncryptionExecutor::execute(ObExecContext &ctx, ObBackupSetEncryp
     if (OB_FAIL(session_info->replace_user_variable(OB_BACKUP_ENCRYPTION_MODE_SESSION_STR, encryption_mode))) {
       LOG_WARN("failed to set encryption mode", K(ret), K(encryption_mode));
     } else if (OB_FAIL(session_info->replace_user_variable(OB_BACKUP_ENCRYPTION_PASSWD_SESSION_STR, encryption_passwd))) {
-      LOG_WARN("failed to set encryption passwd", K(ret), K(encryption_passwd));
+      LOG_WARN("failed to set encryption passwd", K(ret));
     } else {
-      LOG_INFO("ObBackupSetEncryptionExecutor::execute", K(encryption_mode), K(encryption_passwd));
+      LOG_INFO("ObBackupSetEncryptionExecutor::execute", K(encryption_mode));
     }
   }
 
@@ -3404,9 +3402,9 @@ int ObBackupSetDecryptionExecutor::execute(ObExecContext &ctx, ObBackupSetDecryp
     decryption_passwd.meta_.set_meta(decryption_passwd.value_.meta_);
 
     if (OB_FAIL(session_info->replace_user_variable(OB_BACKUP_DECRYPTION_PASSWD_ARRAY_SESSION_STR, decryption_passwd))) {
-      LOG_WARN("failed to set decryption passwd", K(ret), K(decryption_passwd));
+      LOG_WARN("failed to set decryption passwd", K(ret));
     } else {
-      LOG_INFO("ObBackupSetDecryptionExecutor::execute", K(decryption_passwd));
+      LOG_INFO("ObBackupSetDecryptionExecutor::execute");
     }
   }
 
