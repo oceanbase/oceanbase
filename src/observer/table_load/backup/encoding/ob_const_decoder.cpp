@@ -36,9 +36,14 @@ int ObConstDecoder::decode_without_dict(const ObColumnDecoderCtx &ctx, ObObj &ce
         case ObIntSC:
         case ObUIntSC: {
           cell.v_.uint64_ = 0;
-          MEMCPY(&cell.v_, meta_header_->payload_, len);
-          if ((cell.v_.uint64_ >> (len * CHAR_BIT - 1) & 0x1) && ObIntTC == tc) {
-            cell.v_.uint64_ |=  ~INTEGER_MASK_TABLE[len];
+          if (OB_UNLIKELY(len <= 0 || len > static_cast<int64_t>(sizeof(cell.v_.uint64_)))) {
+            ret = OB_INVALID_DATA;
+            LOG_WARN("invalid integer cell length", K(ret), K(len));
+          } else {
+            MEMCPY(&cell.v_, meta_header_->payload_, len);
+            if ((cell.v_.uint64_ >> (len * CHAR_BIT - 1) & 0x1) && ObIntTC == tc) {
+              cell.v_.uint64_ |=  ~INTEGER_MASK_TABLE[len];
+            }
           }
           break;
         }

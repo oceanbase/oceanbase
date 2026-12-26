@@ -977,10 +977,15 @@ int ObRawDecoder::load_data_to_obj_cell(
     case ObIntSC:
     case ObUIntSC: {
       load_obj.v_.uint64_ = 0;
-      MEMCPY(&load_obj.v_, cell_data, cell_len);
-      // Cast signed integer to int64_t manually since we use ObObj::v_int64_ for comparing.
-      if (0 != integer_mask_ && (load_obj.v_.uint64_ & (integer_mask_ >> 1))) {
-        load_obj.v_.uint64_ |= integer_mask_;
+      if (OB_UNLIKELY(cell_len < 0 || cell_len > static_cast<int64_t>(sizeof(load_obj.v_.uint64_)))) {
+        ret = OB_INVALID_DATA;
+        LOG_WARN("invalid integer cell length", K(ret), K(cell_len));
+      } else {
+        MEMCPY(&load_obj.v_, cell_data, cell_len);
+        // Cast signed integer to int64_t manually since we use ObObj::v_int64_ for comparing.
+        if (0 != integer_mask_ && (load_obj.v_.uint64_ & (integer_mask_ >> 1))) {
+          load_obj.v_.uint64_ |= integer_mask_;
+        }
       }
       break;
     }
