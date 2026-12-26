@@ -390,7 +390,7 @@ void ObIDiagnoseInfoMgr::clear_with_no_lock()
     }
   }
   info_list_.clear();
-  version_ = 1;
+  ++version_; // never go back, opened iterators rely on it to drop their freed current_info_
   seq_num_ = 1;
 }
 

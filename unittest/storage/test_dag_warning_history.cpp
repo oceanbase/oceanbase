@@ -286,8 +286,14 @@ TEST_F(TestDagWarningHistory, simple_loop_get)
     }
   }
 
+  iterator.reset();
+  ASSERT_EQ(OB_SUCCESS, MTL(ObDagWarningHistoryManager *)->open_iter(iterator));
+  ASSERT_EQ(OB_SUCCESS, iterator.get_next(&read_info, nullptr, 0));
+
   MTL(ObDagWarningHistoryManager *)->clear();
   ASSERT_EQ(0, MTL(ObDagWarningHistoryManager *)->size());
+  // the info the opened iterator points to has been freed, it must restart from the list header
+  ASSERT_EQ(OB_ITER_END, iterator.get_next(&read_info, nullptr, 0));
 }
 
 TEST_F(TestDagWarningHistory, resize)
