@@ -16,16 +16,16 @@ namespace pl
 #define INSERT_ALL_TRUSTED_ROOT_CERTIFICAT_SQL " \
   insert into %s                       \
   (common_name, description, content)  \
-  values ('%.*s', '%.*s', '%.*s')      \
+  values ('%s', '%s', '%s')            \
   "
 
 #define DELETE_ALL_TRUSTED_ROOT_CERTIFICAT_SQL " \
   delete from %s             \
-  where common_name='%.*s'   \
+  where common_name='%s'     \
   "
 #define UPDATE_ALL_TRUSTED_ROOT_CERTIFICAT_SQL "     \
-  update %s set description='%.*s', content='%.*s'   \
-  where common_name='%.*s'                           \
+  update %s set description='%s', content='%s'       \
+  where common_name='%s'                             \
   "
 
 class ObPlDBMSTrustedCertificateManager
