@@ -448,7 +448,7 @@ int ObExprSubstrb::calc_substrb_expr(const ObExpr &expr, ObEvalCtx &ctx, ObDatum
       char *buf = NULL;
       int64_t buf_size = 0;
       if (OB_FAIL(ret)) {
-      } else if (len_int < 0 || start_int > total_byte_len) {
+      } else if (len_int < 0 || start_int > total_byte_len || start_int < -total_byte_len) {
         if (OB_FAIL(output_result.init(0))) { // fill empty lob result
           LOG_WARN("Lob: init stringtext result failed", K(ret));
         } else {
