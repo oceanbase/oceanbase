@@ -1473,6 +1473,10 @@ int ObHiveCatalogStatHelper::convert_hive_value_to_obobj(
         ret = OB_ERR_UNEXPECTED;
         LOG_WARN("decimal data too large for buffer", K(ret), K(data_len),
                  K(sizeof(buf)));
+      } else if (OB_UNLIKELY(unscaled_data.length() > static_cast<size_t>(data_len))) {
+        ret = OB_INVALID_DATA;
+        LOG_WARN("hive decimal unscaled data exceeds column precision", K(ret),
+                 K(unscaled_data.length()), K(data_len));
       } else {
         const char *str = unscaled_data.c_str();
         int32_t length = static_cast<int32_t>(unscaled_data.length());
