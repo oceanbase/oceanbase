@@ -595,7 +595,7 @@ int ObCreateViewHelper::generate_schemas_()
     const ObIArray<uint64_t> &rls_group_list = orig_table_schema_->get_rls_group_ids();
     for (int64_t i = 0; OB_SUCC(ret) && i < rls_group_list.count(); ++i) {
       const ObRlsGroupSchema* rls_group = nullptr;
-      if (OB_FAIL(schema_guard_wrapper_.get_rls_groups(rls_policy_list.at(i), rls_group))) {
+      if (OB_FAIL(schema_guard_wrapper_.get_rls_groups(rls_group_list.at(i), rls_group))) {
         LOG_WARN("fail to get rls group", KR(ret), K_(tenant_id), K(rls_group_list.at(i)));
       } else if (OB_ISNULL(rls_group)) {
         ret = OB_ERR_PARALLEL_DDL_CONFLICT;
@@ -608,7 +608,7 @@ int ObCreateViewHelper::generate_schemas_()
     for (int64_t i = 0; OB_SUCC(ret) && i < rls_context_list.count(); ++i) {
       const ObRlsContextSchema* rls_context = nullptr;
       if (OB_FAIL(schema_guard_wrapper_.get_rls_contexts(rls_context_list.at(i), rls_context))) {
-        LOG_WARN("fail to get rls context", KR(ret), K_(tenant_id), K(rls_policy_list.at(i)));
+        LOG_WARN("fail to get rls context", KR(ret), K_(tenant_id), K(rls_context_list.at(i)));
       } else if (OB_ISNULL(rls_context)) {
         ret = OB_ERR_PARALLEL_DDL_CONFLICT;
         LOG_WARN("rls context is null, may be dropped", KR(ret));
