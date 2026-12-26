@@ -88,14 +88,21 @@ int ObPlDBMSTrustedCertificateManager::add_trusted_certificate(
       int64_t affected_rows = 0;
       ObSqlString sql;
       ObMySQLProxy *mysql_proxy = GCTX.sql_proxy_;
+      ObCStringHelper helper;
+      const char *common_name_str = helper.convert(ObHexEscapeSqlStr(common_name, false, false));
+      const char *description_str = helper.convert(ObHexEscapeSqlStr(description, false, false));
+      const char *content_str = helper.convert(ObHexEscapeSqlStr(content, false, false));
       if (OB_ISNULL(mysql_proxy)) {
         ret = OB_NOT_INIT;
         LOG_WARN("mysql proxy is not inited", K(ret));
+      } else if (OB_ISNULL(common_name_str) || OB_ISNULL(description_str) || OB_ISNULL(content_str)) {
+        ret = OB_ALLOCATE_MEMORY_FAILED;
+        LOG_WARN("failed to escape certificate info", K(ret));
       } else if (OB_FAIL(sql.assign_fmt(INSERT_ALL_TRUSTED_ROOT_CERTIFICAT_SQL,
                           share::OB_ALL_TRUSTED_ROOT_CERTIFICATE_TNAME,
-                          common_name.length(), common_name.ptr(),
-                          description.length(), description.ptr(),
-                          content.length(), content.ptr()))) {
+                          common_name_str,
+                          description_str,
+                          content_str))) {
         LOG_WARN("format sql failed", KR(ret), K(sql));
       } else if (OB_FAIL(mysql_proxy->write(OB_SYS_TENANT_ID, sql.ptr(), affected_rows))) {
         LOG_WARN("execute sql fail", KR(ret), K(sql));
@@ -135,12 +142,17 @@ int ObPlDBMSTrustedCertificateManager::delete_trusted_certificate(
       int64_t affected_rows = 0;
       ObSqlString sql;
       ObMySQLProxy *mysql_proxy = GCTX.sql_proxy_;
+      ObCStringHelper helper;
+      const char *common_name_str = helper.convert(ObHexEscapeSqlStr(common_name, false, false));
       if (OB_ISNULL(mysql_proxy)) {
         ret = OB_NOT_INIT;
         LOG_WARN("mysql proxy is not inited", K(ret));
+      } else if (OB_ISNULL(common_name_str)) {
+        ret = OB_ALLOCATE_MEMORY_FAILED;
+        LOG_WARN("failed to escape certificate info", K(ret));
       } else if (OB_FAIL(sql.assign_fmt(DELETE_ALL_TRUSTED_ROOT_CERTIFICAT_SQL,
                           share::OB_ALL_TRUSTED_ROOT_CERTIFICATE_TNAME,
-                          common_name.length(), common_name.ptr()))) {
+                          common_name_str))) {
         LOG_WARN("format sql failed", KR(ret), K(sql));
       } else if (OB_FAIL(mysql_proxy->write(OB_SYS_TENANT_ID, sql.ptr(), affected_rows))) {
         LOG_WARN("execute sql fail", KR(ret), K(sql));
@@ -203,14 +215,21 @@ int ObPlDBMSTrustedCertificateManager::update_trusted_certificate(
       int64_t affected_rows = 0;
       ObSqlString sql;
       ObMySQLProxy *mysql_proxy = GCTX.sql_proxy_;
+      ObCStringHelper helper;
+      const char *common_name_str = helper.convert(ObHexEscapeSqlStr(common_name, false, false));
+      const char *description_str = helper.convert(ObHexEscapeSqlStr(description, false, false));
+      const char *content_str = helper.convert(ObHexEscapeSqlStr(content, false, false));
       if (OB_ISNULL(mysql_proxy)) {
         ret = OB_NOT_INIT;
         LOG_WARN("mysql proxy is not inited", K(ret));
+      } else if (OB_ISNULL(common_name_str) || OB_ISNULL(description_str) || OB_ISNULL(content_str)) {
+        ret = OB_ALLOCATE_MEMORY_FAILED;
+        LOG_WARN("failed to escape certificate info", K(ret));
       } else if (OB_FAIL(sql.assign_fmt(UPDATE_ALL_TRUSTED_ROOT_CERTIFICAT_SQL,
                           share::OB_ALL_TRUSTED_ROOT_CERTIFICATE_TNAME,
-                          description.length(), description.ptr(),
-                          content.length(), content.ptr(),
-                          common_name.length(), common_name.ptr()))) {
+                          description_str,
+                          content_str,
+                          common_name_str))) {
         LOG_WARN("format sql failed", KR(ret), K(sql));
       } else if (OB_FAIL(mysql_proxy->write(OB_SYS_TENANT_ID, sql.ptr(), affected_rows))) {
         LOG_WARN("execute sql fail", KR(ret), K(sql));

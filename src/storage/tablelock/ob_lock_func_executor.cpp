@@ -185,7 +185,7 @@ int ObGetLockExecutor::write_lock_id_(ObLockContext &ctx,
 
   OZ (insert_dml.add_gmt_create(now));
   OZ (insert_dml.add_gmt_modified(now));
-  OZ (insert_dml.add_pk_column("name", lock_name));
+  OZ (insert_dml.add_pk_column("name", ObHexEscapeSqlStr(lock_name)));
   // make sure lock_obj will be timeout or success before lock_id is expired
   OZ (insert_dml.add_time_column("expiration", now + timeout_us + DEFAULT_EXPIRATION_US));
   OZ (insert_dml.add_column("lockid", lock_id));

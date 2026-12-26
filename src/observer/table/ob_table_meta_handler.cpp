@@ -8,6 +8,7 @@
 #include "ob_table_meta_handler.h"
 #include "utils/ob_table_sql_utils.h"
 #include "ob_table_query_common.h"
+#include "sql/ob_sql_utils.h"
 
 
 using namespace oceanbase::table;
@@ -570,7 +571,15 @@ int ObHTableRegionLocatorHandler::get_tablet_location(ObTableExecCtx &ctx)
   tablet_ids.set_attr(ObMemAttr(MTL_ID(), "TbTabletIds"));
   for (int64_t i = 0; OB_SUCC(ret) && i < table_schemas_.count(); ++i) {
     tablet_ids.reset();
-    if (OB_FAIL(table_schemas_[i]->get_tablet_ids(tablet_ids))) {
+    ObCStringHelper helper;
+    // executed through GCTX.sql_proxy_, always parsed in mysql mode
+    const char *tenant_name_str = helper.convert(ObHexEscapeSqlStr(tenant_name, false, false));
+    const char *database_name_str = helper.convert(ObHexEscapeSqlStr(database_name, false, false));
+    const char *table_name_str = helper.convert(ObHexEscapeSqlStr(table_schemas_[i]->get_table_name_str(), false, false));
+    if (OB_ISNULL(tenant_name_str) || OB_ISNULL(database_name_str) || OB_ISNULL(table_name_str)) {
+      ret = OB_ALLOCATE_MEMORY_FAILED;
+      LOG_WARN("failed to escape names", K(ret), K(tenant_name), K(database_name), K(table_schemas_[i]->get_table_name_str()));
+    } else if (OB_FAIL(table_schemas_[i]->get_tablet_ids(tablet_ids))) {
       LOG_WARN("failed to get tablet ids", K(ret), K(table_schemas_[i]->get_table_name()));
     } else {
       for (int64_t j = 0; OB_SUCC(ret) && j < tablet_ids.count(); j += BATCH_SIZE) {
@@ -583,9 +592,9 @@ int ObHTableRegionLocatorHandler::get_tablet_location(ObTableExecCtx &ctx)
         } else if (OB_FAIL(sql.assign_fmt(TABLET_LOCATION_SQL,
                           strlen(tablet_ids_str),
                           tablet_ids_str,
-                          tenant_name.ptr(),
-                          database_name.ptr(),
-                          table_schemas_[i]->get_table_name()))) {
+                          tenant_name_str,
+                          database_name_str,
+                          table_name_str))) {
           LOG_WARN("failed to assign format", K(tablet_ids_str), K(tenant_name), K(database_name), K(table_schemas_[i]->get_table_name_str()));
         } else {
           SMART_VAR(common::ObISQLClient::ReadResult, res) {
@@ -832,11 +841,20 @@ int ObHTableCreateHandler::build_create_table_sql(ObIAllocator &allocator,
   int ret = OB_SUCCESS;
   const int64_t buf_size = 4096;
   char *buf = nullptr;
-  if (OB_ISNULL(buf = static_cast<char *>(allocator.alloc(buf_size)))) {
+  ObString escaped_htable_name;
+  ObString escaped_family_name;
+  if (OB_FAIL(oceanbase::sql::ObSQLUtils::generate_new_name_with_escape_character(
+          allocator, htable_name, escaped_htable_name, false/*is_oracle_mode*/))) {
+    LOG_WARN("failed to escape htable name", K(ret), K(htable_name));
+  } else if (OB_FAIL(oceanbase::sql::ObSQLUtils::generate_new_name_with_escape_character(
+                 allocator, family_name, escaped_family_name, false/*is_oracle_mode*/))) {
+    LOG_WARN("failed to escape family name", K(ret), K(family_name));
+  } else if (OB_ISNULL(buf = static_cast<char *>(allocator.alloc(buf_size)))) {
     ret = OB_ALLOCATE_MEMORY_FAILED;
     LOG_WARN("failed to allocate memory", K(ret));
   } else {
-    int pos = snprintf(buf, buf_size, TABLE_DEF, htable_name.length(), htable_name.ptr(), family_name.length(), family_name.ptr());
+    int pos = snprintf(buf, buf_size, TABLE_DEF, escaped_htable_name.length(), escaped_htable_name.ptr(),
+                       escaped_family_name.length(), escaped_family_name.ptr());
     ObSqlString sql_str;
     if (OB_FAIL(sql_str.assign_fmt("%.*s", pos, buf))) {
       LOG_WARN("failed to assign sql", K(ret));
@@ -890,11 +908,15 @@ int ObHTableCreateHandler::get_create_table_sql(ObString &tablegroup_sql_str, Ob
   ObSqlString partition_sql;
   ObSqlString tablegroup_sql;
   ObSqlString kv_attributes_sql;
-  if (OB_FAIL(create_tg_sql.assign_fmt(CREATE_TABLEGROUP_SQL, htable_name_.length(), htable_name_.ptr()))) {
+  ObString tablegroup_name;
+  if (OB_FAIL(oceanbase::sql::ObSQLUtils::generate_new_name_with_escape_character(
+          allocator_, htable_name_, tablegroup_name, false/*is_oracle_mode*/))) {
+    LOG_WARN("failed to escape tablegroup name", K(ret), K_(htable_name));
+  } else if (OB_FAIL(create_tg_sql.assign_fmt(CREATE_TABLEGROUP_SQL, tablegroup_name.length(), tablegroup_name.ptr()))) {
     LOG_WARN("failed to assign tablegroup sql", K(ret));
   } else if (OB_FAIL(ob_write_string(allocator_, create_tg_sql.string(), tablegroup_sql_str))) {
     LOG_WARN("failed to write tablegroup sql", K(ret));
-  } else if (OB_FAIL(tablegroup_sql.assign_fmt(TABLE_GROUP_TEMPLATE, htable_name_.length(), htable_name_.ptr()))) {
+  } else if (OB_FAIL(tablegroup_sql.assign_fmt(TABLE_GROUP_TEMPLATE, tablegroup_name.length(), tablegroup_name.ptr()))) {
     LOG_WARN("failed to assign tablegroup sql", K(ret));
   } else {
     switch (partition_type_) {

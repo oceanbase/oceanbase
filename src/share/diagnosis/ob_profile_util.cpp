@@ -97,7 +97,14 @@ int ObProfileUtil::get_profile_by_id(ObIAllocator *alloc, int64_t session_tenant
 {
   int ret = OB_SUCCESS;
   ObSqlString sql;
-  if (OB_FAIL(sql.assign_fmt("SELECT \
+  ObCStringHelper helper;
+  // executed through GCTX.sql_proxy_, always parsed in mysql mode
+  const char *trace_id_str = helper.convert(ObHexEscapeSqlStr(trace_id, false, false));
+  const char *svr_ip_str = helper.convert(ObHexEscapeSqlStr(svr_ip, false, false));
+  if (OB_ISNULL(trace_id_str) || OB_ISNULL(svr_ip_str)) {
+    ret = OB_ALLOCATE_MEMORY_FAILED;
+    LOG_WARN("failed to escape string", K(ret), K(trace_id), K(svr_ip));
+  } else if (OB_FAIL(sql.assign_fmt("SELECT \
                   SVR_IP, \
                   SVR_PORT, \
                   THREAD_ID, \
@@ -143,11 +150,11 @@ int ObProfileUtil::get_profile_by_id(ObIAllocator *alloc, int64_t session_tenant
                   RAW_PROFILE \
                   FROM OCEANBASE.__ALL_VIRTUAL_SQL_PLAN_MONITOR \
                   WHERE TENANT_ID=%ld \
-                  AND TRACE_ID='%.*s' ",
-                             param_tenant_id, trace_id.length(), trace_id.ptr()))) {
+                  AND TRACE_ID='%s' ",
+                             param_tenant_id, trace_id_str))) {
     LOG_WARN("failed to assign string");
   } else if (!svr_ip.empty()
-             && OB_FAIL(sql.append_fmt("AND SVR_IP='%.*s' ", svr_ip.length(), svr_ip.ptr()))) {
+             && OB_FAIL(sql.append_fmt("AND SVR_IP='%s' ", svr_ip_str))) {
     LOG_WARN("failed to append svr_ip");
   } else if (svr_port != 0 && OB_FAIL(sql.append_fmt("AND SVR_PORT=%ld ", svr_port))) {
     LOG_WARN("failed to append svr_port");

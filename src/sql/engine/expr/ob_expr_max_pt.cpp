@@ -309,30 +309,41 @@ int ObExprMaxPt::eval_max_pt(const ObExpr &expr, ObEvalCtx &ctx, ObDatum &res)
           ObSqlString hint_str;
           ObSqlString inner_sql;
           bool is_oracle_mode = lib::is_oracle_mode();
+          ObEvalCtx::TempAllocGuard tmp_alloc_g(ctx);
+          ObIAllocator &tmp_allocator = tmp_alloc_g.get_allocator();
+          ObString escaped_column_name;
+          ObString escaped_db_name;
+          ObString escaped_table_name;
 
           int64_t remaining_timeout_us = THIS_WORKER.get_timeout_remain();
           if (remaining_timeout_us <= 0) {
             ret = OB_TIMEOUT;
             LOG_WARN("remaining timeout is less than 0", K(ret), K(remaining_timeout_us));
+          } else if (OB_FAIL(ObSQLUtils::generate_new_name_with_escape_character(
+                                          tmp_allocator, partition_key_name, escaped_column_name, is_oracle_mode))) {
+            LOG_WARN("fail to escape partition key name", K(ret), K(partition_key_name));
+          } else if (OB_FAIL(ObSQLUtils::generate_new_name_with_escape_character(
+                                          tmp_allocator, db_name.empty() ? cur_db_name : db_name,
+                                          escaped_db_name, is_oracle_mode))) {
+            LOG_WARN("fail to escape database name", K(ret), K(db_name), K(cur_db_name));
+          } else if (OB_FAIL(ObSQLUtils::generate_new_name_with_escape_character(
+                                          tmp_allocator, table_name, escaped_table_name, is_oracle_mode))) {
+            LOG_WARN("fail to escape table name", K(ret), K(table_name));
           } else if (OB_FAIL(hint_str.assign_fmt("/*+ opt_param('partition_ordered', 'desc') parallel(1) \
-                                          full(%.*s) no_use_das(%.*s) query_timeout(%ld) */",
-                                          table_name.length(), table_name.ptr(),
-                                          table_name.length(), table_name.ptr(),
+                                          full(t) no_use_das(t) query_timeout(%ld) */",
                                           remaining_timeout_us))) {
             LOG_WARN("fail to assign hint str", K(ret), K(table_name), K(remaining_timeout_us));
-          } else if (is_oracle_mode && OB_FAIL(inner_sql.append_fmt("SELECT %.*s %.*s FROM \"%.*s\".\"%.*s\" WHERE ROWNUM = 1",
+          } else if (is_oracle_mode && OB_FAIL(inner_sql.append_fmt("SELECT %.*s \"%.*s\" FROM \"%.*s\".\"%.*s\" t WHERE ROWNUM = 1",
                                           hint_str.length(), hint_str.ptr(),
-                                          partition_key_name.length(), partition_key_name.ptr(),
-                                          (db_name.empty() ? cur_db_name.length() : db_name.length()),
-                                          (db_name.empty() ? cur_db_name.ptr() : db_name.ptr()),
-                                          table_name.length(), table_name.ptr()))) {
+                                          escaped_column_name.length(), escaped_column_name.ptr(),
+                                          escaped_db_name.length(), escaped_db_name.ptr(),
+                                          escaped_table_name.length(), escaped_table_name.ptr()))) {
             LOG_WARN("fail to append inner sql", K(ret), K(partition_key_name), K(db_name), K(table_name), K(name_str));
-          } else if (!is_oracle_mode && OB_FAIL(inner_sql.append_fmt("SELECT %.*s %.*s FROM `%.*s`.`%.*s` LIMIT 1",
+          } else if (!is_oracle_mode && OB_FAIL(inner_sql.append_fmt("SELECT %.*s `%.*s` FROM `%.*s`.`%.*s` t LIMIT 1",
                                           hint_str.length(), hint_str.ptr(),
-                                          partition_key_name.length(), partition_key_name.ptr(),
-                                          (db_name.empty() ? cur_db_name.length() : db_name.length()),
-                                          (db_name.empty() ? cur_db_name.ptr() : db_name.ptr()),
-                                          table_name.length(), table_name.ptr()))) {
+                                          escaped_column_name.length(), escaped_column_name.ptr(),
+                                          escaped_db_name.length(), escaped_db_name.ptr(),
+                                          escaped_table_name.length(), escaped_table_name.ptr()))) {
             LOG_WARN("fail to append inner sql", K(ret), K(partition_key_name), K(db_name), K(table_name), K(name_str));
           } else {
             ObMySQLProxy *sql_proxy = ctx.exec_ctx_.get_sql_proxy();

@@ -785,10 +785,16 @@ int ObDBMSSchedJobUtils::get_dbms_sched_job_info(common::ObISQLClient &sql_clien
     LOG_WARN("invalid args", KR(ret), K(tenant_id), K(job_name));
   } else {
     const uint64_t exec_tenant_id = ObSchemaUtils::get_exec_tenant_id(tenant_id);
-    if (OB_FAIL(sql.append_fmt("select * from %s where tenant_id = %ld and job_name = \'%.*s\' and job > 0",
+    ObCStringHelper helper;
+    // all callers read through the inner sql proxy, always parsed in mysql mode
+    const char *job_name_str = helper.convert(ObHexEscapeSqlStr(job_name, false, false));
+    if (OB_ISNULL(job_name_str)) {
+      ret = OB_ALLOCATE_MEMORY_FAILED;
+      LOG_WARN("failed to escape job name", KR(ret), K(job_name));
+    } else if (OB_FAIL(sql.append_fmt("select * from %s where tenant_id = %ld and job_name = \'%s\' and job > 0",
                                                      OB_ALL_TENANT_SCHEDULER_JOB_TNAME,
                                                      ObSchemaUtils::get_extract_tenant_id(exec_tenant_id, tenant_id),
-                                                     job_name.length(), job_name.ptr()))) {
+                                                     job_name_str))) {
         LOG_WARN("failed to assign sql", K(ret));
     } else {
       SMART_VAR(ObMySQLProxy::MySQLResult, res) {

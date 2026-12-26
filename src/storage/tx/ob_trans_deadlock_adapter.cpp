@@ -86,10 +86,10 @@ void ObTransDeadlockDetectorAdapter::copy_str_and_translate_apostrophe(const cha
   int64_t src_idx = 0;
   int64_t dest_idx = 0;
   if (dest_len > 0 && src_ptr && dest_ptr) {
-    while (src_idx < src_len && dest_idx < dest_len - 3) {// remain 1 byte for '\0', reserve 2 bytes to translate '\''
+    while (src_idx < src_len && dest_idx < dest_len - 3) {// remain 1 byte for '\0', reserve 2 bytes to translate '\'' or '\\'
       if (src_ptr[src_idx] == '\0') {
         break;
-      } else if (src_ptr[src_idx] == '\'') {
+      } else if (src_ptr[src_idx] == '\'' || src_ptr[src_idx] == '\\') {
         dest_ptr[dest_idx++] = '\\';
       }
       dest_ptr[dest_idx++] = src_ptr[src_idx++];

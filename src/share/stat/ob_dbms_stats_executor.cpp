@@ -1854,10 +1854,15 @@ int ObDbmsStatsExecutor::fetch_gather_task_addr(ObCommonSqlProxy *sql_proxy,
 {
   int ret = OB_SUCCESS;
   ObSqlString raw_sql;
-  if (OB_FAIL(raw_sql.append_fmt("SELECT svr_ip, svr_port FROM %s WHERE task_id = \'%.*s\'",
-                                 share::OB_ALL_VIRTUAL_OPT_STAT_GATHER_MONITOR_TNAME,
-                                 task_id.length(),
-                                 task_id.ptr()))) {
+  ObCStringHelper helper;
+  // executed through the inner sql proxy, always parsed in mysql mode
+  const char *task_id_str = helper.convert(ObHexEscapeSqlStr(task_id, false, false));
+  if (OB_ISNULL(task_id_str)) {
+    ret = OB_ALLOCATE_MEMORY_FAILED;
+    LOG_WARN("failed to escape task id", K(ret), K(task_id));
+  } else if (OB_FAIL(raw_sql.append_fmt("SELECT svr_ip, svr_port FROM %s WHERE task_id = \'%s\'",
+                                        share::OB_ALL_VIRTUAL_OPT_STAT_GATHER_MONITOR_TNAME,
+                                        task_id_str))) {
     LOG_WARN("failed to append fmt", K(ret));
   } else {
     SMART_VAR(ObMySQLProxy::MySQLResult, proxy_result) {

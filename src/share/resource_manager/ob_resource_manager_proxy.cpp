@@ -34,6 +34,21 @@ static bool isSameGroup(const ObString& str1, const ObString& str2, ObCompatibil
     return cmp == 0;
 }
 
+// Escape a string value which will be put into a single-quoted literal of inner sql.
+// The memory of escaped_str is held by helper.
+static int escape_res_mgr_str(const ObString &str, ObCStringHelper &helper, ObString &escaped_str)
+{
+  int ret = OB_SUCCESS;
+  const char *ptr = helper.convert(ObHexEscapeSqlStr(str, false /*skip_escape*/, false /*do_oracle_mode_escape*/));
+  if (OB_ISNULL(ptr)) {
+    ret = OB_ALLOCATE_MEMORY_FAILED;
+    LOG_WARN("fail to convert escaped string", K(ret), K(str));
+  } else {
+    escaped_str = ObString::make_string(ptr);
+  }
+  return ret;
+}
+
 // 一个小的 Helper Guard，自动做 trans start 和 commit，避免面条代码，增加可维护性。
 ObResourceManagerProxy::TransGuard::TransGuard(
     ObMySQLTransaction &trans,
@@ -84,16 +99,24 @@ int ObResourceManagerProxy::create_plan(
   int ret = OB_SUCCESS;
   { // To remain git blame
     ObSqlString sql;
+    ObCStringHelper helper;
+    ObString escaped_plan;
+    ObString escaped_comments;
     const char *tname = OB_ALL_RES_MGR_PLAN_TNAME;
     if (OB_FAIL(sql.assign_fmt("INSERT INTO %s (", tname))) {
       STORAGE_LOG(WARN, "append table name failed, ", K(ret));
+    } else if (OB_FAIL(escape_res_mgr_str(plan, helper, escaped_plan))) {
+      LOG_WARN("fail to escape plan", K(ret), K(plan));
     } else {
       ObSqlString values;
       SQL_COL_APPEND_VALUE(sql, values, ObSchemaUtils::get_extract_tenant_id(tenant_id, tenant_id), "tenant_id", "%lu");
-      SQL_COL_APPEND_STR_VALUE(sql, values, plan.ptr(), plan.length(), "plan");
+      SQL_COL_APPEND_STR_VALUE(sql, values, escaped_plan.ptr(), escaped_plan.length(), "plan");
       if (OB_SUCC(ret) && comments.is_varchar()) {
-        const ObString &c = comments.get_string();
-        SQL_COL_APPEND_STR_VALUE(sql, values, c.ptr(), c.length(), "comments");
+        if (OB_FAIL(escape_res_mgr_str(comments.get_string(), helper, escaped_comments))) {
+          LOG_WARN("fail to escape comments", K(ret), K(comments));
+        } else {
+          SQL_COL_APPEND_STR_VALUE(sql, values, escaped_comments.ptr(), escaped_comments.length(), "comments");
+        }
       }
       if (OB_SUCC(ret)) {
         int64_t affected_rows = 0;
@@ -150,16 +173,20 @@ int ObResourceManagerProxy::delete_plan(
     if (trans_guard.ready()) {
       int64_t affected_rows = 0;
       ObSqlString sql;
+      ObCStringHelper helper;
+      ObString escaped_plan;
       // 删除 plan 时要级联删除 directive
       const char *tname_directive = OB_ALL_RES_MGR_DIRECTIVE_TNAME;
       const char *tname_plan = OB_ALL_RES_MGR_PLAN_TNAME;
       if (OB_FAIL(ObScheduleDailyMaintenanceWindow::check_for_delete_plan(trans, tenant_id, plan))) {
         LOG_WARN("fail to check for window compaction", K(ret));
+      } else if (OB_FAIL(escape_res_mgr_str(plan, helper, escaped_plan))) {
+        LOG_WARN("fail to escape plan", K(ret), K(plan));
       } else if (OB_FAIL(sql.assign_fmt(
                   "DELETE /* REMOVE_RES_PLAN */ FROM %s "
                   "WHERE TENANT_ID = %ld AND PLAN = '%.*s'",
                   tname_plan, ObSchemaUtils::get_extract_tenant_id(tenant_id, tenant_id),
-                  plan.length(), plan.ptr()))) {
+                  escaped_plan.length(), escaped_plan.ptr()))) {
         LOG_WARN("fail append value", K(ret));
       } else if (OB_FAIL(trans.write(
                   tenant_id,
@@ -174,7 +201,7 @@ int ObResourceManagerProxy::delete_plan(
                   "DELETE /* REMOVE_RES_PLAN */ FROM %s "
                   "WHERE TENANT_ID = %ld AND PLAN = '%.*s'",
                   tname_directive, ObSchemaUtils::get_extract_tenant_id(tenant_id, tenant_id),
-                  plan.length(), plan.ptr()))) {
+                  escaped_plan.length(), escaped_plan.ptr()))) {
         LOG_WARN("fail append value", K(ret));
       } else if (OB_FAIL(trans.write(
                   tenant_id,
@@ -204,6 +231,9 @@ int ObResourceManagerProxy::copy_plan(
     bool plan_exist = false;
     int64_t affected_rows = 0;
     ObSqlString sql;
+    ObCStringHelper helper;
+    ObString escaped_source_plan;
+    ObString escaped_target_plan;
     const char *tname_directive = OB_ALL_RES_MGR_DIRECTIVE_TNAME;
     const uint64_t source_tenant_id = ObSchemaUtils::get_extract_tenant_id(tenant_id, tenant_id);
     if (OB_FAIL(check_if_plan_exist(trans, tenant_id, source_plan, plan_exist))) {
@@ -214,13 +244,17 @@ int ObResourceManagerProxy::copy_plan(
       LOG_USER_ERROR(OB_ERR_RES_PLAN_NOT_EXIST, source_plan.length(), source_plan.ptr());
     } else if (OB_FAIL(create_plan(trans, tenant_id, target_plan, comment))) {
       LOG_WARN("fail create plan", K(ret), K(tenant_id), K(target_plan), K(comment));
+    } else if (OB_FAIL(escape_res_mgr_str(source_plan, helper, escaped_source_plan))) {
+      LOG_WARN("fail to escape source_plan", K(ret), K(source_plan));
+    } else if (OB_FAIL(escape_res_mgr_str(target_plan, helper, escaped_target_plan))) {
+      LOG_WARN("fail to escape target_plan", K(ret), K(target_plan));
     } else if (OB_FAIL(sql.assign_fmt(
                        "INSERT /* COPY_RES_PLAN_DIRECTIVE */ INTO %s "
                        "(TENANT_ID, PLAN, GROUP_OR_SUBPLAN, COMMENTS, MGMT_P1, UTILIZATION_LIMIT, MIN_IOPS, MAX_IOPS, WEIGHT_IOPS, MAX_NET_BANDWIDTH, NET_BANDWIDTH_WEIGHT) "
                        "SELECT TENANT_ID, '%.*s' as PLAN, GROUP_OR_SUBPLAN, "
                        "COMMENTS, MGMT_P1, UTILIZATION_LIMIT, MIN_IOPS, MAX_IOPS, WEIGHT_IOPS, MAX_NET_BANDWIDTH, NET_BANDWIDTH_WEIGHT "
                        "FROM %s WHERE TENANT_ID = %ld AND PLAN = '%.*s'",
-                       tname_directive, target_plan.length(), target_plan.ptr(), tname_directive, source_tenant_id, source_plan.length(), source_plan.ptr()))) {
+                       tname_directive, escaped_target_plan.length(), escaped_target_plan.ptr(), tname_directive, source_tenant_id, escaped_source_plan.length(), escaped_source_plan.ptr()))) {
     LOG_WARN("fail assign insert sql", K(ret));
     } else if (OB_FAIL(trans.write(tenant_id, sql.ptr(), affected_rows))) {
       LOG_WARN("fail to execute sql", K(sql), K(ret));
@@ -244,7 +278,14 @@ int ObResourceManagerProxy::check_after_copy_plan_directives(
   const char *tname_directive = OB_ALL_RES_MGR_DIRECTIVE_TNAME;
   const uint64_t source_tenant_id = ObSchemaUtils::get_extract_tenant_id(tenant_id, tenant_id);
   ObSqlString sql;
-  if (OB_FAIL(sql.assign_fmt("SELECT /* CHECK_COPY_PLAN_DIRECTIVES */ GROUP_OR_SUBPLAN FROM %s WHERE TENANT_ID = %ld AND PLAN in ('%.*s', '%.*s') "
+  ObCStringHelper helper;
+  ObString escaped_source_plan;
+  ObString escaped_target_plan;
+  if (OB_FAIL(escape_res_mgr_str(source_plan, helper, escaped_source_plan))) {
+    LOG_WARN("fail to escape source_plan", K(ret), K(source_plan));
+  } else if (OB_FAIL(escape_res_mgr_str(target_plan, helper, escaped_target_plan))) {
+    LOG_WARN("fail to escape target_plan", K(ret), K(target_plan));
+  } else if (OB_FAIL(sql.assign_fmt("SELECT /* CHECK_COPY_PLAN_DIRECTIVES */ GROUP_OR_SUBPLAN FROM %s WHERE TENANT_ID = %ld AND PLAN in ('%.*s', '%.*s') "
                              "GROUP BY GROUP_OR_SUBPLAN "
                              "HAVING COUNT(DISTINCT COMMENTS) != 1 "
                                  "OR COUNT(DISTINCT MGMT_P1) != 1 "
@@ -254,7 +295,7 @@ int ObResourceManagerProxy::check_after_copy_plan_directives(
                                  "OR COUNT(DISTINCT WEIGHT_IOPS) != 1 "
                                  "OR COUNT(DISTINCT MAX_NET_BANDWIDTH) != 1 "
                                  "OR COUNT(DISTINCT NET_BANDWIDTH_WEIGHT) != 1 ",
-      tname_directive, source_tenant_id, source_plan.length(), source_plan.ptr(), target_plan.length(), target_plan.ptr()))) {
+      tname_directive, source_tenant_id, escaped_source_plan.length(), escaped_source_plan.ptr(), escaped_target_plan.length(), escaped_target_plan.ptr()))) {
       LOG_WARN("fail assign check sql", K(ret));
   } else {
     ObSQLClientRetryWeak sql_client_retry_weak(&trans, tenant_id, OB_ALL_RES_MGR_DIRECTIVE_TID);
@@ -431,6 +472,9 @@ int ObResourceManagerProxy::create_consumer_group(
 {
   int ret = OB_SUCCESS;
   ObSqlString sql;
+  ObCStringHelper helper;
+  ObString escaped_consumer_group;
+  ObString escaped_comments;
   const char *tname = OB_ALL_RES_MGR_CONSUMER_GROUP_TNAME;
   if (OB_FAIL(check_consumer_group_limit(trans, tenant_id))) {
     LOG_WARN("consumer group limit check failed", K(tenant_id), K(ret));
@@ -439,14 +483,19 @@ int ObResourceManagerProxy::create_consumer_group(
     LOG_WARN("fail alloc group id", K(tenant_id), K(ret));
   } else if (OB_FAIL(sql.assign_fmt("INSERT /* CREATE_CONSUMER_GROUP */ INTO %s (", tname))) {
     STORAGE_LOG(WARN, "append table name failed, ", K(ret));
+  } else if (OB_FAIL(escape_res_mgr_str(consumer_group, helper, escaped_consumer_group))) {
+    LOG_WARN("fail to escape consumer_group", K(ret), K(consumer_group));
   } else {
     ObSqlString values;
     SQL_COL_APPEND_VALUE(sql, values, ObSchemaUtils::get_extract_tenant_id(tenant_id, tenant_id), "tenant_id", "%lu");
     SQL_COL_APPEND_VALUE(sql, values, consumer_group_id, "consumer_group_id", "%lu");
-    SQL_COL_APPEND_STR_VALUE(sql, values, consumer_group.ptr(), consumer_group.length(), "consumer_group");
+    SQL_COL_APPEND_STR_VALUE(sql, values, escaped_consumer_group.ptr(), escaped_consumer_group.length(), "consumer_group");
     if (OB_SUCC(ret) && comments.is_varchar()) {
-      const ObString &c = comments.get_string();
-      SQL_COL_APPEND_STR_VALUE(sql, values, c.ptr(), c.length(), "comments");
+      if (OB_FAIL(escape_res_mgr_str(comments.get_string(), helper, escaped_comments))) {
+        LOG_WARN("fail to escape comments", K(ret), K(comments));
+      } else {
+        SQL_COL_APPEND_STR_VALUE(sql, values, escaped_comments.ptr(), escaped_comments.length(), "comments");
+      }
     }
     if (OB_SUCC(ret)) {
       int64_t affected_rows = 0;
@@ -491,16 +540,20 @@ int ObResourceManagerProxy::delete_consumer_group(
     if (trans_guard.ready()) {
       int64_t affected_rows = 0;
       ObSqlString sql;
+      ObCStringHelper helper;
+      ObString escaped_consumer_group;
       // 删除 group 时要级联删除 directive
       const char *tname_consumer_group = OB_ALL_RES_MGR_CONSUMER_GROUP_TNAME;
       const char *tname_directive = OB_ALL_RES_MGR_DIRECTIVE_TNAME;
       if (OB_FAIL(ObScheduleDailyMaintenanceWindow::check_for_delete_consumer_group(trans, tenant_id, consumer_group))) {
         LOG_WARN("fail to check for window compaction", K(ret));
+      } else if (OB_FAIL(escape_res_mgr_str(consumer_group, helper, escaped_consumer_group))) {
+        LOG_WARN("fail to escape consumer_group", K(ret), K(consumer_group));
       } else if (OB_FAIL(sql.assign_fmt(
                   "DELETE /* REMOVE_RES_CONSUMER_GROUP */ FROM %s "
                   "WHERE TENANT_ID = %ld AND CONSUMER_GROUP = '%.*s'",
                   tname_consumer_group, ObSchemaUtils::get_extract_tenant_id(tenant_id, tenant_id),
-                  consumer_group.length(), consumer_group.ptr()))) {
+                  escaped_consumer_group.length(), escaped_consumer_group.ptr()))) {
         LOG_WARN("fail append value", K(ret));
       } else if (OB_FAIL(trans.write(
                   tenant_id,
@@ -515,7 +568,7 @@ int ObResourceManagerProxy::delete_consumer_group(
                   "DELETE /* REMOVE_RES_CONSUMER_GROUP */ FROM %s "
                   "WHERE TENANT_ID = %ld AND GROUP_OR_SUBPLAN = '%.*s'",
                   tname_directive, ObSchemaUtils::get_extract_tenant_id(tenant_id, tenant_id),
-                  consumer_group.length(), consumer_group.ptr()))) {
+                  escaped_consumer_group.length(), escaped_consumer_group.ptr()))) {
         LOG_WARN("fail append value", K(ret));
       } else if (OB_FAIL(trans.write(
                   tenant_id,
@@ -605,18 +658,29 @@ int ObResourceManagerProxy::create_plan_directive(
     LOG_USER_ERROR(OB_ERR_CONSUMER_GROUP_NOT_EXIST, group.length(), group.ptr());
   } else {
     ObSqlString sql;
+    ObCStringHelper helper;
+    ObString escaped_plan;
+    ObString escaped_group;
+    ObString escaped_comments;
     const char *tname = OB_ALL_RES_MGR_DIRECTIVE_TNAME;
     if (OB_FAIL(sql.assign_fmt("INSERT INTO %s (", tname))) {
       STORAGE_LOG(WARN, "append table name failed, ", K(ret));
+    } else if (OB_FAIL(escape_res_mgr_str(plan, helper, escaped_plan))) {
+      LOG_WARN("fail to escape plan", K(ret), K(plan));
+    } else if (OB_FAIL(escape_res_mgr_str(group, helper, escaped_group))) {
+      LOG_WARN("fail to escape group", K(ret), K(group));
     } else {
       int64_t v = 0;
       ObSqlString values;
       SQL_COL_APPEND_VALUE(sql, values, ObSchemaUtils::get_extract_tenant_id(tenant_id, tenant_id), "tenant_id", "%lu");
-      SQL_COL_APPEND_STR_VALUE(sql, values, plan.ptr(), plan.length(), "plan");
-      SQL_COL_APPEND_STR_VALUE(sql, values, group.ptr(), group.length(), "group_or_subplan");
+      SQL_COL_APPEND_STR_VALUE(sql, values, escaped_plan.ptr(), escaped_plan.length(), "plan");
+      SQL_COL_APPEND_STR_VALUE(sql, values, escaped_group.ptr(), escaped_group.length(), "group_or_subplan");
       if (OB_SUCC(ret) && comments.is_varchar()) {
-        const ObString &c = comments.get_string();
-        SQL_COL_APPEND_STR_VALUE(sql, values, c.ptr(), c.length(), "comments");
+        if (OB_FAIL(escape_res_mgr_str(comments.get_string(), helper, escaped_comments))) {
+          LOG_WARN("fail to escape comments", K(ret), K(comments));
+        } else {
+          SQL_COL_APPEND_STR_VALUE(sql, values, escaped_comments.ptr(), escaped_comments.length(), "comments");
+        }
       }
       if (OB_SUCC(ret) && OB_SUCC(get_percentage("MGMT_P1", mgmt_p1, v))) {
         SQL_COL_APPEND_VALUE(sql, values, v, "MGMT_P1", "%ld");
@@ -728,12 +792,16 @@ int ObResourceManagerProxy::check_if_consumer_group_exist(
   SMART_VAR(ObMySQLProxy::MySQLResult, res) {
     common::sqlclient::ObMySQLResult *result = NULL;
     ObSqlString sql;
+    ObCStringHelper helper;
+    ObString escaped_group;
     const char *tname = OB_ALL_RES_MGR_CONSUMER_GROUP_TNAME;
-    if (OB_FAIL(sql.assign_fmt(
+    if (OB_FAIL(escape_res_mgr_str(group, helper, escaped_group))) {
+      LOG_WARN("fail to escape group", K(ret), K(group));
+    } else if (OB_FAIL(sql.assign_fmt(
                 "SELECT /* CHECK_IF_RES_CONSUMER_GROUP_EXIST */ * FROM %s "
                 "WHERE TENANT_ID = %ld AND CONSUMER_GROUP = '%.*s'",
                 tname, ObSchemaUtils::get_extract_tenant_id(tenant_id, tenant_id),
-                group.length(), group.ptr()))) {
+                escaped_group.length(), escaped_group.ptr()))) {
       LOG_WARN("fail format sql", K(ret));
     } else if (OB_FAIL(sql_client_retry_weak.read(res, tenant_id, sql.ptr()))) {
       LOG_WARN("fail to execute sql", K(sql), K(ret));
@@ -767,12 +835,19 @@ int ObResourceManagerProxy::check_if_plan_directive_exist(
   SMART_VAR(ObMySQLProxy::MySQLResult, res) {
     common::sqlclient::ObMySQLResult *result = NULL;
     ObSqlString sql;
+    ObCStringHelper helper;
+    ObString escaped_plan;
+    ObString escaped_group;
     const char *tname = OB_ALL_RES_MGR_DIRECTIVE_TNAME;
-    if (OB_FAIL(sql.assign_fmt(
+    if (OB_FAIL(escape_res_mgr_str(plan, helper, escaped_plan))) {
+      LOG_WARN("fail to escape plan", K(ret), K(plan));
+    } else if (OB_FAIL(escape_res_mgr_str(group, helper, escaped_group))) {
+      LOG_WARN("fail to escape group", K(ret), K(group));
+    } else if (OB_FAIL(sql.assign_fmt(
                 "SELECT /* CHECK_IF_RES_PLAN_DIRECTIVE_EXIST */ * FROM %s "
                 "WHERE TENANT_ID = %ld AND PLAN = '%.*s' AND GROUP_OR_SUBPLAN = '%.*s'",
                 tname, ObSchemaUtils::get_extract_tenant_id(tenant_id, tenant_id),
-                plan.length(), plan.ptr(), group.length(), group.ptr()))) {
+                escaped_plan.length(), escaped_plan.ptr(), escaped_group.length(), escaped_group.ptr()))) {
       LOG_WARN("fail format sql", K(ret));
     } else if (OB_FAIL(sql_client_retry_weak.read(res, tenant_id, sql.ptr()))) {
       LOG_WARN("fail to execute sql", K(sql), K(ret));
@@ -839,12 +914,16 @@ int ObResourceManagerProxy::check_if_plan_exist(
   SMART_VAR(ObMySQLProxy::MySQLResult, res) {
     common::sqlclient::ObMySQLResult *result = NULL;
     ObSqlString sql;
+    ObCStringHelper helper;
+    ObString escaped_plan;
     const char *tname = OB_ALL_RES_MGR_PLAN_TNAME;
-    if (OB_FAIL(sql.assign_fmt(
+    if (OB_FAIL(escape_res_mgr_str(plan, helper, escaped_plan))) {
+      LOG_WARN("fail to escape plan", K(ret), K(plan));
+    } else if (OB_FAIL(sql.assign_fmt(
                 "SELECT /* CHECK_IF_RES_PLAN_EXIST */ * FROM %s "
                 "WHERE TENANT_ID = %ld AND PLAN = '%.*s'",
                 tname, ObSchemaUtils::get_extract_tenant_id(tenant_id, tenant_id),
-                plan.length(), plan.ptr()))) {
+                escaped_plan.length(), escaped_plan.ptr()))) {
       LOG_WARN("fail format sql", K(ret));
     } else if (OB_FAIL(sql_client_retry_weak.read(res, tenant_id, sql.ptr()))) {
       LOG_WARN("fail to execute sql", K(sql), K(ret));
@@ -961,14 +1040,14 @@ int ObResourceManagerProxy::formalize_column_mapping_value(
     ret = OB_ALLOCATE_MEMORY_FAILED;
     LOG_WARN("allocator memory failed", K(ret), K(buf_len), K(literal_value.length()));
   } else if (is_oracle_mode &&
-             OB_FAIL(databuff_printf(buf, buf_len, pos, "\"%.*s\".\"%.*s\".\"%.*s\" = \\'%.*s\\'",
+             OB_FAIL(databuff_printf(buf, buf_len, pos, "\"%.*s\".\"%.*s\".\"%.*s\" = '%.*s'",
                                     db_name.length(), db_name.ptr(),
                                     table_name.length(), table_name.ptr(),
                                     column_name.length(), column_name.ptr(),
                                     literal_value.length(), literal_value.ptr()))) {
     LOG_WARN("print name and literal value failed", K(ret), K(buf_len));
   } else if (!is_oracle_mode &&
-             OB_FAIL(databuff_printf(buf, buf_len, pos, "`%.*s`.`%.*s`.`%.*s` = \\'%.*s\\'",
+             OB_FAIL(databuff_printf(buf, buf_len, pos, "`%.*s`.`%.*s`.`%.*s` = '%.*s'",
                                     db_name.length(), db_name.ptr(),
                                     table_name.length(), table_name.ptr(),
                                     column_name.length(), column_name.ptr(),
@@ -1182,17 +1261,21 @@ int ObResourceManagerProxy::get_user_mapping_info(
       SMART_VAR(ObMySQLProxy::MySQLResult, res) {
         common::sqlclient::ObMySQLResult *result = NULL;
         ObSqlString sql;
+        ObCStringHelper helper;
+        ObString escaped_user;
         const char *t_a_res_name = OB_ALL_RES_MGR_MAPPING_RULE_TNAME;
         const char *t_b_user_name = OB_ALL_USER_TNAME;
         uint64_t sql_tenant_id = ObSchemaUtils::get_extract_tenant_id(tenant_id, tenant_id);
-        if (OB_FAIL(sql.assign_fmt(
+        if (OB_FAIL(escape_res_mgr_str(user, helper, escaped_user))) {
+          LOG_WARN("fail to escape user", K(ret), K(user));
+        } else if (OB_FAIL(sql.assign_fmt(
                     "SELECT /* GET_USER_ID_FROM_MAPPING_RULE */ "
                     "user_id FROM %s a, %s b "
                     "WHERE a.`value` = b.user_name "
                     "AND a.TENANT_ID = %ld AND b.tenant_id = %ld "
                     "AND a.attribute = 'USER' AND a.`value` = '%.*s'",
                     t_a_res_name, t_b_user_name,
-                    sql_tenant_id, sql_tenant_id, user.length(), user.ptr()))) {
+                    sql_tenant_id, sql_tenant_id, escaped_user.length(), escaped_user.ptr()))) {
           LOG_WARN("fail format sql", K(ret));
         } else if (OB_FAIL(sql_client_retry_weak.read(res, tenant_id, sql.ptr()))) {
           LOG_WARN("fail to execute sql", K(sql), K(ret));
@@ -1241,6 +1324,10 @@ int ObResourceManagerProxy::update_plan_directive(
   if (trans_guard.ready()) {
     int64_t affected_rows = 0;
     ObSqlString sql;
+    ObCStringHelper helper;
+    ObString escaped_plan;
+    ObString escaped_group;
+    ObString escaped_comments;
     const char *tname = OB_ALL_RES_MGR_DIRECTIVE_TNAME;
     const char *comma = "";
     bool exist = false;
@@ -1260,9 +1347,12 @@ int ObResourceManagerProxy::update_plan_directive(
     } else {
       int64_t v = 0;
       if (OB_SUCC(ret) && comments.is_varchar()) {
-        const ObString &c = comments.get_varchar();
-        ret = sql.append_fmt("COMMENTS='%.*s'", static_cast<int32_t>(c.length()), c.ptr());
-        comma = ",";
+        if (OB_FAIL(escape_res_mgr_str(comments.get_varchar(), helper, escaped_comments))) {
+          LOG_WARN("fail to escape comments", K(ret), K(comments));
+        } else {
+          ret = sql.append_fmt("COMMENTS='%.*s'", escaped_comments.length(), escaped_comments.ptr());
+          comma = ",";
+        }
       }
       if (OB_SUCC(ret) &&
           !mgmt_p1.is_null() &&
@@ -1370,10 +1460,14 @@ int ObResourceManagerProxy::update_plan_directive(
       }
       if (OB_FAIL(ret)) {
         LOG_WARN("fail append value", K(ret));
+      } else if (OB_FAIL(escape_res_mgr_str(plan, helper, escaped_plan))) {
+        LOG_WARN("fail to escape plan", K(ret), K(plan));
+      } else if (OB_FAIL(escape_res_mgr_str(group, helper, escaped_group))) {
+        LOG_WARN("fail to escape group", K(ret), K(group));
       } else if (OB_FAIL(sql.append_fmt(
                   " WHERE TENANT_ID = %ld AND PLAN = '%.*s' AND GROUP_OR_SUBPLAN = '%.*s'",
                   ObSchemaUtils::get_extract_tenant_id(tenant_id, tenant_id),
-                  plan.length(), plan.ptr(), group.length(), group.ptr()))) {
+                  escaped_plan.length(), escaped_plan.ptr(), escaped_group.length(), escaped_group.ptr()))) {
         LOG_WARN("fail append value", K(ret));
       } else if (OB_FAIL(trans.write(tenant_id,
                                      sql.ptr(),
@@ -1403,6 +1497,9 @@ int ObResourceManagerProxy::delete_plan_directive(
     if (trans_guard.ready()) {
       int64_t affected_rows = 0;
       ObSqlString sql;
+      ObCStringHelper helper;
+      ObString escaped_plan;
+      ObString escaped_group;
       const char *tname = OB_ALL_RES_MGR_DIRECTIVE_TNAME;
       bool exist = false;
       if (OB_FAIL(check_if_plan_directive_exist(trans, tenant_id, plan, group, exist))) {
@@ -1413,11 +1510,15 @@ int ObResourceManagerProxy::delete_plan_directive(
                       plan.length(), plan.ptr(), group.length(), group.ptr());
       } else if (OB_FAIL(ObScheduleDailyMaintenanceWindow::check_for_delete_plan_directive(trans, tenant_id, plan, group))) {
         LOG_WARN("fail to check for delete plan directive during window compaction", K(ret), K(tenant_id), K(plan), K(group));
+      } else if (OB_FAIL(escape_res_mgr_str(plan, helper, escaped_plan))) {
+        LOG_WARN("fail to escape plan", K(ret), K(plan));
+      } else if (OB_FAIL(escape_res_mgr_str(group, helper, escaped_group))) {
+        LOG_WARN("fail to escape group", K(ret), K(group));
       } else if (OB_FAIL(sql.assign_fmt(
                   "DELETE /* REMOVE_PLAN_DIRECTIVE */ FROM %s "
                   "WHERE TENANT_ID = %ld AND PLAN = '%.*s' AND GROUP_OR_SUBPLAN = '%.*s'",
                   tname, ObSchemaUtils::get_extract_tenant_id(tenant_id, tenant_id),
-                  plan.length(), plan.ptr(), group.length(), group.ptr()))) {
+                  escaped_plan.length(), escaped_plan.ptr(), escaped_group.length(), escaped_group.ptr()))) {
         LOG_WARN("fail append value", K(ret));
       } else if (OB_FAIL(trans.write(tenant_id,
                                     sql.ptr(),
@@ -1453,13 +1554,17 @@ int ObResourceManagerProxy::get_all_plan_directives(
       SMART_VAR(ObMySQLProxy::MySQLResult, res) {
         common::sqlclient::ObMySQLResult *result = NULL;
         ObSqlString sql;
+        ObCStringHelper helper;
+        ObString escaped_plan;
         const char *tname = OB_ALL_RES_MGR_DIRECTIVE_TNAME;
-        if (OB_FAIL(sql.assign_fmt(
+        if (OB_FAIL(escape_res_mgr_str(plan, helper, escaped_plan))) {
+          LOG_WARN("fail to escape plan", K(ret), K(plan));
+        } else if (OB_FAIL(sql.assign_fmt(
                     "SELECT /* GET_ALL_PLAN_DIRECTIVE_SQL */ "
                     "* FROM %s "
                     "WHERE TENANT_ID = %ld AND PLAN = '%.*s'",
                     tname, ObSchemaUtils::get_extract_tenant_id(tenant_id, tenant_id),
-                    plan.length(), plan.ptr()))) {
+                    escaped_plan.length(), escaped_plan.ptr()))) {
           LOG_WARN("fail format sql", K(ret));
         } else if (OB_FAIL(sql_client_retry_weak.read(res, tenant_id, sql.ptr()))) {
           LOG_WARN("fail to execute sql", K(sql), K(ret));
@@ -1515,13 +1620,20 @@ int ObResourceManagerProxy::get_plan_directive(
   SMART_VAR(ObMySQLProxy::MySQLResult, res) {
     common::sqlclient::ObMySQLResult *result = NULL;
     ObSqlString sql;
+    ObCStringHelper helper;
+    ObString escaped_plan;
+    ObString escaped_group;
     const char *tname = OB_ALL_RES_MGR_DIRECTIVE_TNAME;
     const uint64_t extract_tenant_id = ObSchemaUtils::get_extract_tenant_id(tenant_id, tenant_id);
-    if (OB_FAIL(sql.assign_fmt(
+    if (OB_FAIL(escape_res_mgr_str(plan, helper, escaped_plan))) {
+      LOG_WARN("fail to escape plan", K(ret), K(plan));
+    } else if (OB_FAIL(escape_res_mgr_str(group, helper, escaped_group))) {
+      LOG_WARN("fail to escape group", K(ret), K(group));
+    } else if (OB_FAIL(sql.assign_fmt(
                 "SELECT /* GET_PLAN_DIRECTIVE */ * FROM %s "
                 "WHERE TENANT_ID = %ld AND PLAN = '%.*s' AND GROUP_OR_SUBPLAN = '%.*s'",
                 tname, extract_tenant_id,
-                plan.length(), plan.ptr(), group.length(), group.ptr()))) {
+                escaped_plan.length(), escaped_plan.ptr(), escaped_group.length(), escaped_group.ptr()))) {
       LOG_WARN("fail format sql", K(ret));
     } else if (OB_FAIL(sql_client_retry_weak.read(res, tenant_id, sql.ptr()))) {
       LOG_WARN("fail to execute sql", K(sql), K(ret));
@@ -1647,9 +1759,19 @@ int ObResourceManagerProxy::replace_user_mapping_rule(ObMySQLTransaction &trans,
   }
   if (OB_SUCC(ret) && user_exist) {
     ObSqlString sql;
+    ObCStringHelper helper;
+    ObString escaped_attribute;
+    ObString escaped_value;
+    ObString escaped_consumer_group;
     const char *tname = OB_ALL_RES_MGR_MAPPING_RULE_TNAME;
     int64_t affected_rows = 0;
-    if (consumer_group.empty()) {
+    if (OB_FAIL(escape_res_mgr_str(attribute, helper, escaped_attribute))) {
+      LOG_WARN("fail to escape attribute", K(ret), K(attribute));
+    } else if (OB_FAIL(escape_res_mgr_str(value, helper, escaped_value))) {
+      LOG_WARN("fail to escape value", K(ret), K(value));
+    } else if (OB_FAIL(escape_res_mgr_str(consumer_group, helper, escaped_consumer_group))) {
+      LOG_WARN("fail to escape consumer_group", K(ret), K(consumer_group));
+    } else if (consumer_group.empty()) {
       // if consumer_group is empty, delete mapping
       if (OB_FAIL(sql.assign_fmt(
                   "DELETE /* REMOVE_MAPPING_RULES */ FROM %s "
@@ -1657,8 +1779,8 @@ int ObResourceManagerProxy::replace_user_mapping_rule(ObMySQLTransaction &trans,
                   "AND ATTRIBUTE = '%.*s'"
                   "AND VALUE = '%.*s'",
                   tname, ObSchemaUtils::get_extract_tenant_id(tenant_id, tenant_id),
-                  attribute.length(), attribute.ptr(),
-                  value.length(), value.ptr()))) {
+                  escaped_attribute.length(), escaped_attribute.ptr(),
+                  escaped_value.length(), escaped_value.ptr()))) {
         LOG_WARN("fail append value", K(ret));
       } else if (OB_FAIL(trans.write(
                   tenant_id,
@@ -1680,9 +1802,9 @@ int ObResourceManagerProxy::replace_user_mapping_rule(ObMySQLTransaction &trans,
       } else {
         ObSqlString values;
         SQL_COL_APPEND_VALUE(sql, values, ObSchemaUtils::get_extract_tenant_id(tenant_id, tenant_id), "tenant_id", "%lu");
-        SQL_COL_APPEND_STR_VALUE(sql, values, attribute.ptr(), attribute.length(), "attribute");
-        SQL_COL_APPEND_STR_VALUE(sql, values, value.ptr(), value.length(), "value");
-        SQL_COL_APPEND_STR_VALUE(sql, values, consumer_group.ptr(), consumer_group.length(), "consumer_group");
+        SQL_COL_APPEND_STR_VALUE(sql, values, escaped_attribute.ptr(), escaped_attribute.length(), "attribute");
+        SQL_COL_APPEND_STR_VALUE(sql, values, escaped_value.ptr(), escaped_value.length(), "value");
+        SQL_COL_APPEND_STR_VALUE(sql, values, escaped_consumer_group.ptr(), escaped_consumer_group.length(), "consumer_group");
         if (OB_SUCC(ret)) {
           if (OB_FAIL(sql.append_fmt(") VALUES (%.*s)",
                                     static_cast<int32_t>(values.length()),
@@ -1726,10 +1848,20 @@ int ObResourceManagerProxy::replace_function_mapping_rule(ObMySQLTransaction &tr
   }
   if (OB_SUCC(ret) && function_exist) {
     ObSqlString sql;
+    ObCStringHelper helper;
+    ObString escaped_attribute;
+    ObString escaped_value;
+    ObString escaped_consumer_group;
     const char *tname = OB_ALL_RES_MGR_MAPPING_RULE_TNAME;
     int64_t affected_rows = 0;
     if (OB_FAIL(ObScheduleDailyMaintenanceWindow::check_for_set_consumer_group_mapping(trans, tenant_id, attribute, value, is_window_compaction_switch))) {
       LOG_WARN("fail to check for set COMPACTION_LOW function mapping rule during window compaction", K(ret), K(tenant_id), K(attribute), K(value));
+    } else if (OB_FAIL(escape_res_mgr_str(attribute, helper, escaped_attribute))) {
+      LOG_WARN("fail to escape attribute", K(ret), K(attribute));
+    } else if (OB_FAIL(escape_res_mgr_str(value, helper, escaped_value))) {
+      LOG_WARN("fail to escape value", K(ret), K(value));
+    } else if (OB_FAIL(escape_res_mgr_str(consumer_group, helper, escaped_consumer_group))) {
+      LOG_WARN("fail to escape consumer_group", K(ret), K(consumer_group));
     } else if (consumer_group.empty()) {
       // if consumer_group is empty, delete mapping
       if (OB_FAIL(sql.assign_fmt(
@@ -1738,8 +1870,8 @@ int ObResourceManagerProxy::replace_function_mapping_rule(ObMySQLTransaction &tr
                   "AND ATTRIBUTE = '%.*s'"
                   "AND VALUE = '%.*s'",
                   tname, ObSchemaUtils::get_extract_tenant_id(tenant_id, tenant_id),
-                  attribute.length(), attribute.ptr(),
-                  value.length(), value.ptr()))) {
+                  escaped_attribute.length(), escaped_attribute.ptr(),
+                  escaped_value.length(), escaped_value.ptr()))) {
         LOG_WARN("fail append value", K(ret));
       } else if (OB_FAIL(trans.write(
                   tenant_id,
@@ -1763,9 +1895,9 @@ int ObResourceManagerProxy::replace_function_mapping_rule(ObMySQLTransaction &tr
       } else {
         ObSqlString values;
         SQL_COL_APPEND_VALUE(sql, values, ObSchemaUtils::get_extract_tenant_id(tenant_id, tenant_id), "tenant_id", "%lu");
-        SQL_COL_APPEND_STR_VALUE(sql, values, attribute.ptr(), attribute.length(), "attribute");
-        SQL_COL_APPEND_STR_VALUE(sql, values, value.ptr(), value.length(), "value");
-        SQL_COL_APPEND_STR_VALUE(sql, values, consumer_group.ptr(), consumer_group.length(), "consumer_group");
+        SQL_COL_APPEND_STR_VALUE(sql, values, escaped_attribute.ptr(), escaped_attribute.length(), "attribute");
+        SQL_COL_APPEND_STR_VALUE(sql, values, escaped_value.ptr(), escaped_value.length(), "value");
+        SQL_COL_APPEND_STR_VALUE(sql, values, escaped_consumer_group.ptr(), escaped_consumer_group.length(), "consumer_group");
         if (OB_SUCC(ret)) {
           if (OB_FAIL(sql.append_fmt(") VALUES (%.*s)",
                                     static_cast<int32_t>(values.length()),
@@ -1815,18 +1947,29 @@ int ObResourceManagerProxy::replace_column_mapping_rule(ObMySQLTransaction &tran
     LOG_WARN("user or column may not exist", K(both_exist));
   } else {
     ObSqlString sql;
+    ObCStringHelper helper;
+    ObString escaped_attribute;
+    ObString escaped_value;
+    ObString escaped_formalized_value;
+    ObString escaped_consumer_group;
     const char *tname = OB_ALL_RES_MGR_MAPPING_RULE_TNAME;
     int64_t affected_rows = 0;
-    if (consumer_group.empty()) {
+    if (OB_FAIL(escape_res_mgr_str(attribute, helper, escaped_attribute))) {
+      LOG_WARN("fail to escape attribute", K(ret), K(attribute));
+    } else if (OB_FAIL(escape_res_mgr_str(consumer_group, helper, escaped_consumer_group))) {
+      LOG_WARN("fail to escape consumer_group", K(ret), K(consumer_group));
+    } else if (consumer_group.empty()) {
       // if consumer_group is empty, delete mapping
-      if (OB_FAIL(sql.assign_fmt(
+      if (OB_FAIL(escape_res_mgr_str(value, helper, escaped_value))) {
+        LOG_WARN("fail to escape value", K(ret), K(value));
+      } else if (OB_FAIL(sql.assign_fmt(
                   "DELETE /* REMOVE_MAPPING_RULES */ FROM %s "
                   "WHERE TENANT_ID = %ld "
                   "AND ATTRIBUTE = '%.*s'"
                   "AND VALUE = '%.*s'",
                   tname, ObSchemaUtils::get_extract_tenant_id(tenant_id, tenant_id),
-                  attribute.length(), attribute.ptr(),
-                  value.length(), value.ptr()))) {
+                  escaped_attribute.length(), escaped_attribute.ptr(),
+                  escaped_value.length(), escaped_value.ptr()))) {
         LOG_WARN("fail append value", K(ret));
       } else if (OB_FAIL(trans.write(
                   tenant_id,
@@ -1836,14 +1979,16 @@ int ObResourceManagerProxy::replace_column_mapping_rule(ObMySQLTransaction &tran
         LOG_WARN("fail to execute sql", K(sql), K(ret));
       }
     } else {
-      if (OB_FAIL(sql.assign_fmt("REPLACE INTO %s (", tname))) {
+      if (OB_FAIL(escape_res_mgr_str(formalized_value, helper, escaped_formalized_value))) {
+        LOG_WARN("fail to escape formalized_value", K(ret), K(formalized_value));
+      } else if (OB_FAIL(sql.assign_fmt("REPLACE INTO %s (", tname))) {
         STORAGE_LOG(WARN, "append table name failed, ", K(ret));
       } else {
         ObSqlString values;
         SQL_COL_APPEND_VALUE(sql, values, ObSchemaUtils::get_extract_tenant_id(tenant_id, tenant_id), "tenant_id", "%lu");
-        SQL_COL_APPEND_STR_VALUE(sql, values, attribute.ptr(), attribute.length(), "attribute");
-        SQL_COL_APPEND_STR_VALUE(sql, values, formalized_value.ptr(), formalized_value.length(), "value");
-        SQL_COL_APPEND_STR_VALUE(sql, values, consumer_group.ptr(), consumer_group.length(), "consumer_group");
+        SQL_COL_APPEND_STR_VALUE(sql, values, escaped_attribute.ptr(), escaped_attribute.length(), "attribute");
+        SQL_COL_APPEND_STR_VALUE(sql, values, escaped_formalized_value.ptr(), escaped_formalized_value.length(), "value");
+        SQL_COL_APPEND_STR_VALUE(sql, values, escaped_consumer_group.ptr(), escaped_consumer_group.length(), "consumer_group");
         if (OB_SUCC(ret)) {
           if (OB_FAIL(sql.append_fmt(") VALUES (%.*s)",
                                       static_cast<int32_t>(values.length()),
@@ -1887,9 +2032,19 @@ int ObResourceManagerProxy::replace_database_mapping_rule(ObMySQLTransaction &tr
   }
   if (OB_SUCC(ret) && database_exist) {
     ObSqlString sql;
+    ObCStringHelper helper;
+    ObString escaped_attribute;
+    ObString escaped_value;
+    ObString escaped_consumer_group;
     const char *tname = OB_ALL_RES_MGR_MAPPING_RULE_TNAME;
     int64_t affected_rows = 0;
-    if (consumer_group.empty()) {
+    if (OB_FAIL(escape_res_mgr_str(attribute, helper, escaped_attribute))) {
+      LOG_WARN("fail to escape attribute", K(ret), K(attribute));
+    } else if (OB_FAIL(escape_res_mgr_str(value, helper, escaped_value))) {
+      LOG_WARN("fail to escape value", K(ret), K(value));
+    } else if (OB_FAIL(escape_res_mgr_str(consumer_group, helper, escaped_consumer_group))) {
+      LOG_WARN("fail to escape consumer_group", K(ret), K(consumer_group));
+    } else if (consumer_group.empty()) {
       // if consumer_group is empty, delete mapping
       if (OB_FAIL(sql.assign_fmt(
                   "DELETE /* REMOVE_MAPPING_RULES */ FROM %s "
@@ -1897,8 +2052,8 @@ int ObResourceManagerProxy::replace_database_mapping_rule(ObMySQLTransaction &tr
                   "AND ATTRIBUTE = '%.*s'"
                   "AND VALUE = '%.*s'",
                   tname, ObSchemaUtils::get_extract_tenant_id(tenant_id, tenant_id),
-                  attribute.length(), attribute.ptr(),
-                  value.length(), value.ptr()))) {
+                  escaped_attribute.length(), escaped_attribute.ptr(),
+                  escaped_value.length(), escaped_value.ptr()))) {
         LOG_WARN("fail append value", K(ret));
       } else if (OB_FAIL(trans.write(
                   tenant_id,
@@ -1922,9 +2077,9 @@ int ObResourceManagerProxy::replace_database_mapping_rule(ObMySQLTransaction &tr
       } else {
         ObSqlString values;
         SQL_COL_APPEND_VALUE(sql, values, ObSchemaUtils::get_extract_tenant_id(tenant_id, tenant_id), "tenant_id", "%lu");
-        SQL_COL_APPEND_STR_VALUE(sql, values, attribute.ptr(), attribute.length(), "attribute");
-        SQL_COL_APPEND_STR_VALUE(sql, values, value.ptr(), value.length(), "value");
-        SQL_COL_APPEND_STR_VALUE(sql, values, consumer_group.ptr(), consumer_group.length(), "consumer_group");
+        SQL_COL_APPEND_STR_VALUE(sql, values, escaped_attribute.ptr(), escaped_attribute.length(), "attribute");
+        SQL_COL_APPEND_STR_VALUE(sql, values, escaped_value.ptr(), escaped_value.length(), "value");
+        SQL_COL_APPEND_STR_VALUE(sql, values, escaped_consumer_group.ptr(), escaped_consumer_group.length(), "consumer_group");
         if (OB_SUCC(ret)) {
           if (OB_FAIL(sql.append_fmt(") VALUES (%.*s)",
                                     static_cast<int32_t>(values.length()),
@@ -2009,13 +2164,17 @@ int ObResourceManagerProxy::get_function_mapping_info(
     const char *tname = OB_ALL_RES_MGR_MAPPING_RULE_TNAME;
     const char *attribute = "FUNCTION";
     ObSqlString sql;
+    ObCStringHelper helper;
+    ObString escaped_function;
     uint64_t sql_tenant_id = ObSchemaUtils::get_extract_tenant_id(tenant_id, tenant_id);
-    if (OB_FAIL(sql.assign_fmt(
+    if (OB_FAIL(escape_res_mgr_str(function, helper, escaped_function))) {
+      LOG_WARN("fail to escape function", K(ret), K(function));
+    } else if (OB_FAIL(sql.assign_fmt(
                 "SELECT /* GET_FUNCTION_MAPPING_INFO */ consumer_group FROM %s "
                 "WHERE TENANT_ID = %ld "
                 "AND ATTRIBUTE = '%s' "
                 "AND VALUE = '%.*s'",
-                tname, sql_tenant_id, attribute, function.length(), function.ptr()))) {
+                tname, sql_tenant_id, attribute, escaped_function.length(), escaped_function.ptr()))) {
       LOG_WARN("fail format sql", K(ret));
     } else if (OB_FAIL(sql_client_retry_weak.read(res, tenant_id, sql.ptr()))) {
       LOG_WARN("fail to execute sql", K(sql), K(ret));
@@ -2149,12 +2308,16 @@ int ObResourceManagerProxy::get_all_resource_mapping_rules_for_plan(
     SMART_VAR(ObMySQLProxy::MySQLResult, res) {
       common::sqlclient::ObMySQLResult *result = NULL;
       ObSqlString sql;
+      ObCStringHelper helper;
+      ObString escaped_plan;
       const char *t_a_res_name = OB_ALL_RES_MGR_MAPPING_RULE_TNAME;
       const char *t_c_consumer_group_name = OB_ALL_RES_MGR_CONSUMER_GROUP_TNAME;
       const char *t_d_directive = OB_ALL_RES_MGR_DIRECTIVE_TNAME;
       uint64_t sql_tenant_id = ObSchemaUtils::get_extract_tenant_id(tenant_id, tenant_id);
       // 当 resource plan 为空时，或者对应的 directive 不存在时，使用默认组 OTHER_GROUPS
-      if (OB_FAIL(sql.assign_fmt(
+      if (OB_FAIL(escape_res_mgr_str(plan, helper, escaped_plan))) {
+        LOG_WARN("fail to escape plan", K(ret), K(plan));
+      } else if (OB_FAIL(sql.assign_fmt(
                   "SELECT /* GET_ALL_RES_MAPPING_RULE_BY_PLAN_NAME */ "
                   "(case when d.group_or_subplan is NULL then 'OTHER_GROUPS' else c.consumer_group  end) as group_name,"
                   "(case when d.group_or_subplan is null then 0 else c.consumer_group_id end) as group_id  "
@@ -2163,7 +2326,7 @@ int ObResourceManagerProxy::get_all_resource_mapping_rules_for_plan(
                   "WHERE a.TENANT_ID = %ld AND c.tenant_id = %ld "
                   "AND a.tenant_id = c.tenant_id "
                   "AND c.consumer_group = a.consumer_group",
-                  t_a_res_name, t_d_directive, plan.length(), plan.ptr(), sql_tenant_id,
+                  t_a_res_name, t_d_directive, escaped_plan.length(), escaped_plan.ptr(), sql_tenant_id,
                   t_c_consumer_group_name, sql_tenant_id, sql_tenant_id))) {
         LOG_WARN("fail format sql", K(ret));
       } else if (OB_FAIL(sql_client_retry_weak.read(res, tenant_id, sql.ptr()))) {
@@ -2208,12 +2371,16 @@ int ObResourceManagerProxy::get_all_resource_mapping_rules_by_function(
     SMART_VAR(ObMySQLProxy::MySQLResult, res) {
       common::sqlclient::ObMySQLResult *result = NULL;
       ObSqlString sql;
+      ObCStringHelper helper;
+      ObString escaped_plan;
       const char *t_a_res_name = OB_ALL_RES_MGR_MAPPING_RULE_TNAME;
       const char *t_c_consumer_group_name = OB_ALL_RES_MGR_CONSUMER_GROUP_TNAME;
       const char *t_d_directive = OB_ALL_RES_MGR_DIRECTIVE_TNAME;
       uint64_t sql_tenant_id = ObSchemaUtils::get_extract_tenant_id(tenant_id, tenant_id);
       // 当 resource plan 为空时，或者对应的 directive 不存在时，使用默认组 OTHER_GROUPS
-      if (OB_FAIL(sql.assign_fmt(
+      if (OB_FAIL(escape_res_mgr_str(plan, helper, escaped_plan))) {
+        LOG_WARN("fail to escape plan", K(ret), K(plan));
+      } else if (OB_FAIL(sql.assign_fmt(
                   "SELECT /* GET_ALL_RES_MAPPING_RULE_BY_FUNCTION */ "
                   "a.`value` as `value`,"
                   "(case when d.group_or_subplan is NULL then 'OTHER_GROUPS' else c.consumer_group end) as `group`, "
@@ -2222,7 +2389,7 @@ int ObResourceManagerProxy::get_all_resource_mapping_rules_by_function(
                   "%s c "
                   "WHERE a.TENANT_ID = %ld AND c.tenant_id = %ld AND a.tenant_id = c.tenant_id "
                   "AND a.attribute = 'FUNCTION' AND c.consumer_group = a.consumer_group",
-                  t_a_res_name, t_d_directive, plan.length(), plan.ptr(), sql_tenant_id,
+                  t_a_res_name, t_d_directive, escaped_plan.length(), escaped_plan.ptr(), sql_tenant_id,
                   t_c_consumer_group_name,
                   sql_tenant_id, sql_tenant_id))) {
         LOG_WARN("fail format sql", K(ret));
@@ -2269,13 +2436,17 @@ int ObResourceManagerProxy::get_all_resource_mapping_rules_by_user(
     SMART_VAR(ObMySQLProxy::MySQLResult, res) {
       common::sqlclient::ObMySQLResult *result = NULL;
       ObSqlString sql;
+      ObCStringHelper helper;
+      ObString escaped_plan;
       const char *t_a_res_name = OB_ALL_RES_MGR_MAPPING_RULE_TNAME;
       const char *t_b_user_name = OB_ALL_USER_TNAME;
       const char *t_c_consumer_group_name = OB_ALL_RES_MGR_CONSUMER_GROUP_TNAME;
       const char *t_d_directive = OB_ALL_RES_MGR_DIRECTIVE_TNAME;
       uint64_t sql_tenant_id = ObSchemaUtils::get_extract_tenant_id(tenant_id, tenant_id);
       // 当 resource plan 为空时，或者对应的 directive 不存在时，使用默认组 OTHER_GROUPS
-      if (OB_FAIL(sql.assign_fmt(
+      if (OB_FAIL(escape_res_mgr_str(plan, helper, escaped_plan))) {
+        LOG_WARN("fail to escape plan", K(ret), K(plan));
+      } else if (OB_FAIL(sql.assign_fmt(
                   "SELECT /* GET_ALL_RES_MAPPING_RULE_BY_USER */ "
                   "user_id, "
                   "(case when d.group_or_subplan is NULL then 'OTHER_GROUPS' else c.consumer_group  end) as group_name,"
@@ -2286,7 +2457,7 @@ int ObResourceManagerProxy::get_all_resource_mapping_rules_by_user(
                   "AND a.TENANT_ID = %ld AND b.tenant_id = %ld AND c.tenant_id = %ld "
                   "AND a.TENANT_ID = b.tenant_id AND a.tenant_id = c.tenant_id "
                   "AND a.attribute = 'USER' AND c.consumer_group = a.consumer_group",
-                  t_a_res_name, t_d_directive, plan.length(), plan.ptr(), sql_tenant_id,
+                  t_a_res_name, t_d_directive, escaped_plan.length(), escaped_plan.ptr(), sql_tenant_id,
                   t_b_user_name, t_c_consumer_group_name,
                   sql_tenant_id, sql_tenant_id, sql_tenant_id))) {
         LOG_WARN("fail format sql", K(ret));
@@ -2331,12 +2502,16 @@ int ObResourceManagerProxy::get_all_resource_mapping_rules_by_database(
     SMART_VAR(ObMySQLProxy::MySQLResult, res) {
       common::sqlclient::ObMySQLResult *result = NULL;
       ObSqlString sql;
+      ObCStringHelper helper;
+      ObString escaped_plan;
       const char *t_a_res_name = OB_ALL_RES_MGR_MAPPING_RULE_TNAME;
       const char *t_c_consumer_group_name = OB_ALL_RES_MGR_CONSUMER_GROUP_TNAME;
       const char *t_d_directive = OB_ALL_RES_MGR_DIRECTIVE_TNAME;
       uint64_t sql_tenant_id = ObSchemaUtils::get_extract_tenant_id(tenant_id, tenant_id);
       // 当 resource plan 为空时，或者对应的 directive 不存在时，使用默认组 OTHER_GROUPS
-      if (OB_FAIL(sql.assign_fmt(
+      if (OB_FAIL(escape_res_mgr_str(plan, helper, escaped_plan))) {
+        LOG_WARN("fail to escape plan", K(ret), K(plan));
+      } else if (OB_FAIL(sql.assign_fmt(
                   "SELECT /* GET_ALL_RES_MAPPING_RULE_BY_DATABASE */ "
                   "a.`value` as `value`,"
                   "(case when d.group_or_subplan is NULL then 'OTHER_GROUPS' else c.consumer_group end) as `group`, "
@@ -2345,7 +2520,7 @@ int ObResourceManagerProxy::get_all_resource_mapping_rules_by_database(
                   "%s c "
                   "WHERE a.TENANT_ID = %ld AND c.tenant_id = %ld AND a.tenant_id = c.tenant_id "
                   "AND a.attribute = 'DATABASE' AND c.consumer_group = a.consumer_group",
-                  t_a_res_name, t_d_directive, plan.length(), plan.ptr(), sql_tenant_id,
+                  t_a_res_name, t_d_directive, escaped_plan.length(), escaped_plan.ptr(), sql_tenant_id,
                   t_c_consumer_group_name,
                   sql_tenant_id, sql_tenant_id))) {
         LOG_WARN("fail format sql", K(ret));
@@ -2620,20 +2795,24 @@ int ObResourceManagerProxy::get_all_resource_mapping_rules_by_column(
       SMART_VAR(ObMySQLProxy::MySQLResult, res) {
         common::sqlclient::ObMySQLResult *result = NULL;
         ObSqlString sql;
+        ObCStringHelper helper;
+        ObString escaped_plan;
         const char *t_a_res_name = OB_ALL_RES_MGR_MAPPING_RULE_TNAME;
         const char *t_c_consumer_group_name = OB_ALL_RES_MGR_CONSUMER_GROUP_TNAME;
         const char *t_d_directive = OB_ALL_RES_MGR_DIRECTIVE_TNAME;
         uint64_t sql_tenant_id = ObSchemaUtils::get_extract_tenant_id(tenant_id, tenant_id);
         // If consumer_group is NULL or not exist, consumer_group_id = -1, that means mapping rule is deleted.
         // Else if not specify cpu usage of consumer_group in current plan, consumer_group_id = 0, that means use OTHER_GROUP.
-        if (OB_FAIL(sql.assign_fmt(
+        if (OB_FAIL(escape_res_mgr_str(plan, helper, escaped_plan))) {
+          LOG_WARN("fail to escape plan", K(ret), K(plan));
+        } else if (OB_FAIL(sql.assign_fmt(
                     "SELECT /* GET_ALL_RES_MAPPING_RULE_BY_COLUMN */ "
                     "a.value, "
                     "(case when c.consumer_group_id is null then -1 when d.group_or_subplan is null then 0 else c.consumer_group_id end) as group_id  "
                     "FROM %s a left join %s d ON a.consumer_group = d.group_or_subplan AND d.plan = '%.*s' AND d.tenant_id = %ld "
                     "left join %s c ON c.consumer_group = a.consumer_group and c.tenant_id = %ld "
                     "WHERE a.TENANT_ID = %ld AND a.attribute = 'COLUMN'",
-                    t_a_res_name, t_d_directive, plan.length(), plan.ptr(), sql_tenant_id,
+                    t_a_res_name, t_d_directive, escaped_plan.length(), escaped_plan.ptr(), sql_tenant_id,
                     t_c_consumer_group_name,
                     sql_tenant_id, sql_tenant_id))) {
           LOG_WARN("fail format sql", K(ret));
@@ -2711,12 +2890,19 @@ int ObResourceManagerProxy::get_iops_config(
     SMART_VAR(ObMySQLProxy::MySQLResult, res) {
       common::sqlclient::ObMySQLResult *result = NULL;
       ObSqlString sql;
+      ObCStringHelper helper;
+      ObString escaped_plan;
+      ObString escaped_group;
       const char *tname = OB_ALL_RES_MGR_DIRECTIVE_TNAME;
-      if (OB_FAIL(sql.assign_fmt(
+      if (OB_FAIL(escape_res_mgr_str(plan, helper, escaped_plan))) {
+        LOG_WARN("fail to escape plan", K(ret), K(plan));
+      } else if (OB_FAIL(escape_res_mgr_str(group, helper, escaped_group))) {
+        LOG_WARN("fail to escape group", K(ret), K(group));
+      } else if (OB_FAIL(sql.assign_fmt(
                   "SELECT /* GET IOPS CONFIG */ min_iops, max_iops FROM %s "
                   "WHERE TENANT_ID = %ld AND PLAN = '%.*s' AND GROUP_OR_SUBPLAN = '%.*s'",
                   tname, ObSchemaUtils::get_extract_tenant_id(tenant_id, tenant_id),
-                  plan.length(), plan.ptr(), group.length(), group.ptr()))) {
+                  escaped_plan.length(), escaped_plan.ptr(), escaped_group.length(), escaped_group.ptr()))) {
         LOG_WARN("fail format sql", K(ret));
       } else if (OB_FAIL(sql_client_retry_weak.read(res, tenant_id, sql.ptr()))) {
         LOG_WARN("fail to execute sql", K(sql), K(ret));

@@ -23,10 +23,31 @@ using namespace common;
   '%.*s', '%.*s', '%.*s', '%.*s', '%.*s', '%.*s')"
 
 #define LIMIT_VARCHAR_LEN (int)2_KB
+#define LITERAL_ARG(str) get_literal_print_len(str), str
 
 static const char* extra_info_if_exist(const ObIArray<ObString> &extra_info, int64_t idx)
 {
   return idx < extra_info.count() ? extra_info.at(idx).ptr() : "";
+}
+
+// The reported strings are already escaped by copy_str_and_translate_apostrophe, get the length that can be
+// printed between single quotes: do not cut an escape sequence apart, and stop at an unescaped apostrophe.
+static int get_literal_print_len(const char *str)
+{
+  int len = 0;
+  bool is_end = (NULL == str);
+  while (!is_end && len < LIMIT_VARCHAR_LEN && '\0' != str[len]) {
+    if ('\'' == str[len]) {
+      is_end = true;
+    } else if ('\\' != str[len]) {
+      len += 1;
+    } else if (len + 2 <= LIMIT_VARCHAR_LEN && '\0' != str[len + 1]) {
+      len += 2;
+    } else {
+      is_end = true;
+    }
+  }
+  return len;
 }
 
 static int set_session_timezone(const uint64_t exec_tenant_id, ObDeadLockInnerConnHelper &conn_helper)
@@ -159,20 +180,20 @@ int ObDeadLockInnerTableService::insert(ObDeadLockInnerConnHelper &conn_helper,
                                                inner_info.get_detector_id(),
                                                ObTime2Str::ob_timestamp_str_range<YEAR, USECOND>(current_ts),
                                                idx, size,
-                                               LIMIT_VARCHAR_LEN, inner_info.get_role().ptr(),
-                                               LIMIT_VARCHAR_LEN, inner_info.get_priority().get_range_str(),
+                                               LITERAL_ARG(inner_info.get_role().ptr()),
+                                               LITERAL_ARG(inner_info.get_priority().get_range_str()),
                                                inner_info.get_priority().get_value(),
                                                ObTime2Str::ob_timestamp_str_range<YEAR, USECOND>(inner_info.get_created_time()),
                                                inner_info.get_start_delay(),
-                                               LIMIT_VARCHAR_LEN, user_info.get_module_name().ptr(),
-                                               LIMIT_VARCHAR_LEN, user_info.get_resource_visitor().ptr(),
-                                               LIMIT_VARCHAR_LEN, user_info.get_required_resource().ptr(),
-                                               LIMIT_VARCHAR_LEN, extra_info_if_exist(extra_names, 0),
-                                               LIMIT_VARCHAR_LEN, extra_info_if_exist(extra_values, 0),
-                                               LIMIT_VARCHAR_LEN, extra_info_if_exist(extra_names, 1),
-                                               LIMIT_VARCHAR_LEN, extra_info_if_exist(extra_values, 1),
-                                               LIMIT_VARCHAR_LEN, extra_info_if_exist(extra_names, 2),
-                                               LIMIT_VARCHAR_LEN, extra_info_if_exist(extra_values, 2)))) {
+                                               LITERAL_ARG(user_info.get_module_name().ptr()),
+                                               LITERAL_ARG(user_info.get_resource_visitor().ptr()),
+                                               LITERAL_ARG(user_info.get_required_resource().ptr()),
+                                               LITERAL_ARG(extra_info_if_exist(extra_names, 0)),
+                                               LITERAL_ARG(extra_info_if_exist(extra_values, 0)),
+                                               LITERAL_ARG(extra_info_if_exist(extra_names, 1)),
+                                               LITERAL_ARG(extra_info_if_exist(extra_values, 1)),
+                                               LITERAL_ARG(extra_info_if_exist(extra_names, 2)),
+                                               LITERAL_ARG(extra_info_if_exist(extra_values, 2))))) {
     DETECT_LOG(WARN, "format sql fail", KR(ret), K(sql));
   } else if (OB_ISNULL(GCTX.sql_proxy_)) {
     ret = OB_ERR_UNEXPECTED;
@@ -270,6 +291,7 @@ ObDeadLockInnerTableService::ObDeadLockEventHistoryTableOperator
   return op;
 }
 
+#undef LITERAL_ARG
 #undef LIMIT_VARCHAR_LEN
 
 }// namespace detector
