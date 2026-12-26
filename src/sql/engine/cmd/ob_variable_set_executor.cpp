@@ -172,9 +172,14 @@ int ObVariableSetExecutor::execute(ObExecContext &ctx, ObVariableSetStmt &stmt)
                 ObSqlString sql;
                 SMART_VAR(ObMySQLProxy::MySQLResult, res) {
                   sqlclient::ObMySQLResult *result = NULL;
-                  if (OB_FAIL(sql.assign_fmt("select 1 from %s where tenant_id=%lu and name='%.*s';",
+                  ObCStringHelper helper;
+                  const char *name_str = helper.convert(ObHexEscapeSqlStr(node.variable_name_, false, false));
+                  if (OB_ISNULL(name_str)) {
+                    ret = OB_ALLOCATE_MEMORY_FAILED;
+                    LOG_WARN("failed to escape variable name", K(ret), K(node.variable_name_));
+                  } else if (OB_FAIL(sql.assign_fmt("select 1 from %s where tenant_id=%lu and name='%s';",
                       OB_ALL_SYS_VARIABLE_TNAME, ObSchemaUtils::get_extract_tenant_id(exec_tenant_id, tenant_id),
-                      node.variable_name_.length(), node.variable_name_.ptr()))) {
+                      name_str))) {
                     LOG_WARN("assign sql string failed", K(ret));
                   } else if (OB_FAIL(sql_client_retry_weak.read(res, exec_tenant_id, sql.ptr()))) {
                     LOG_WARN("execute sql failed", K(sql), K(ret));
