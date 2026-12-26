@@ -1039,11 +1039,12 @@ int ObLogMetaManager::build_column_metas_(
         // DRCMessage doesn't support append IColMeta to ITableMeta with
         // same column name but different capitalization temporarily.
         // In Oracle mode, there may exist such columns with the same name but different capitalization.
-        DRCMessageFactory::destroy(col_meta);
+        // column_name points into col_meta, so log before destroying it.
         LOG_ERROR("append col_meta to table_meta fail, there may exist such "
             "columns with the same name but different capitalization", K(append_ret),
             "table_name", table_schema->get_table_name(),
             "column_name", column_name);
+        DRCMessageFactory::destroy(col_meta);
       } else {
         // succ
         LOG_DEBUG("append IColMeta to ITableMeta succ", K(idx), K(col_meta_cnt), K(column_name));
