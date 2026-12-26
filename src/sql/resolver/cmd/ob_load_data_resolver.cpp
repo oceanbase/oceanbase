@@ -11,6 +11,7 @@
 #include "share/external_table/ob_external_table_utils.h"
 #include "sql/engine/cmd/ob_load_data_file_reader.h"
 #include <glob.h>
+#include <limits.h>
 #include "share/schema/ob_part_mgr_util.h"
 #include "share/catalog/ob_catalog_utils.h"
 
@@ -780,7 +781,8 @@ int ObLoadDataResolver::resolve_filename_server_disk(ObLoadArgument &load_args, 
     char *full_path_buf = nullptr;
     char *actual_path = nullptr;
     ObString cstyle_file_name; // ends with '\0'
-    if (OB_ISNULL(full_path_buf = static_cast<char *>(allocator_->alloc(MAX_PATH_SIZE)))) {
+    // realpath may write up to PATH_MAX bytes
+    if (OB_ISNULL(full_path_buf = static_cast<char *>(allocator_->alloc(PATH_MAX)))) {
       ret = OB_ALLOCATE_MEMORY_FAILED;
       LOG_WARN("fail to allocate memory", K(ret));
     } else {
