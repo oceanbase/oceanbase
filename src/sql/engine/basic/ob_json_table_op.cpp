@@ -3018,7 +3018,8 @@ int RegularCol::check_default_value_inner_mysql(JtScanCtx* ctx,
   } else if (OB_FAIL(ObJsonUtil::cast_to_res(&ctx->row_alloc_, *ctx->eval_ctx_,
                             j_base, accuracy, cast_param, res, is_type_mismatch))) {
     ret = OB_OPERATE_OVERFLOW;
-    databuff_printf(col_str, col_node.col_info_.col_name_.length() + 1, "%s", col_node.col_info_.col_name_.ptr());
+    databuff_printf(col_str, col_node.col_info_.col_name_.length() + 1, "%.*s",
+                    col_node.col_info_.col_name_.length(), col_node.col_info_.col_name_.ptr());
     LOG_USER_ERROR(OB_OPERATE_OVERFLOW, "JSON_TABLE", col_str);
   }
   return ret;
