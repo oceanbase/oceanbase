@@ -301,6 +301,35 @@ void stk0_2()
   stk1();
 }
 
+TEST_F(ObRuntimeProfileTest, test_invalid_persist_profile)
+{
+  ObArenaAllocator arena_alloc;
+  ObOpProfile<> *profile = nullptr;
+  struct {
+    ObProfileHeads heads_;
+    ObProfileHead head_;
+  } persist;
+  const char *buf = reinterpret_cast<const char *>(&persist);
+  const int64_t len = sizeof(persist);
+  persist.heads_.head_count_ = 1;
+  persist.heads_.metric_count_ = 0;
+  persist.heads_.head_offset_ = sizeof(ObProfileHeads);
+  persist.head_.id_ = ObProfileId::PHY_JOIN_FILTER;
+  persist.head_.parent_idx_ = -1;
+  ASSERT_EQ(OB_SUCCESS, convert_persist_profile_to_realtime(buf, len, profile, &arena_alloc));
+
+  persist.head_.parent_idx_ = -2;
+  ASSERT_EQ(OB_SUCCESS, convert_persist_profile_to_realtime(buf, len, profile, &arena_alloc));
+  persist.head_.offset_ = -8;
+  ASSERT_EQ(OB_INVALID_ARGUMENT, convert_persist_profile_to_realtime(buf, len, profile, &arena_alloc));
+  persist.head_.offset_ = 0;
+  persist.heads_.head_count_ = 0;
+  ASSERT_EQ(OB_INVALID_ARGUMENT, convert_persist_profile_to_realtime(buf, len, profile, &arena_alloc));
+  persist.heads_.head_count_ = 1;
+  persist.heads_.head_offset_ = -1024;
+  ASSERT_EQ(OB_INVALID_ARGUMENT, convert_persist_profile_to_realtime(buf, len, profile, &arena_alloc));
+}
+
 TEST_F(ObRuntimeProfileTest, test_deep_profile_tree)
 {
   int ret = OB_SUCCESS;

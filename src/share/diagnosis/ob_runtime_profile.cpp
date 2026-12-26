@@ -539,7 +539,14 @@ int convert_persist_profile_to_realtime(const char *persist_profile, const int64
     const ObProfileHead *profile_head =
         reinterpret_cast<const ObProfileHead *>(persist_profile + profile_heads->head_offset_);
     ObOpProfile<ObMetric> **profiles_array = nullptr;
-    if (expected_persist_size > persist_len) {
+    if (OB_UNLIKELY(profile_cnt <= 0 || profile_cnt > persist_len
+                    || metric_cnt < 0 || metric_cnt > persist_len
+                    || profile_heads->head_offset_ < static_cast<int64_t>(sizeof(ObProfileHeads))
+                    || profile_heads->head_offset_ > persist_len)) {
+      ret = OB_INVALID_ARGUMENT;
+      LOG_WARN("invalid persist profile heads", K(ret), K(profile_cnt), K(metric_cnt),
+               K(profile_heads->head_offset_), K(persist_len));
+    } else if (expected_persist_size > persist_len) {
       ret = OB_SIZE_OVERFLOW;
       LOG_WARN("unexpected persist profile size", K(profile_cnt), K(metric_cnt),
               K(expected_persist_size), K(persist_len));
@@ -556,7 +563,10 @@ int convert_persist_profile_to_realtime(const char *persist_profile, const int64
       // even if the profile id unknown, we still create the profile,
       // since we need to keep the profile tree structure
       for (int64_t i = 0; OB_SUCC(ret) && i < profile_cnt; ++i) {
-        if (profile_head[i].parent_idx_ != -1 && profile_head[i].parent_idx_ < profile_cnt
+        if (OB_UNLIKELY(profile_head[i].offset_ < 0)) {
+          ret = OB_INVALID_ARGUMENT;
+          LOG_WARN("invalid profile offset", K(ret), K(i), K(profile_head[i].offset_));
+        } else if (profile_head[i].parent_idx_ >= 0 && profile_head[i].parent_idx_ < profile_cnt
             && OB_NOT_NULL(profiles_array[profile_head[i].parent_idx_])) {
           if (ObProfileUtil::is_hybrid_search_profile(profile_head[i].id_)) {
             // refer to the comment in ObProfileUtil::merge_children_for_hybrid_search
@@ -568,7 +578,7 @@ int convert_persist_profile_to_realtime(const char *persist_profile, const int64
           new_profile = OB_NEWx(ObOpProfile<ObMetric>, alloc, profile_head[i].id_, alloc,
                                 profile_head[i].enable_rich_format_);
         }
-        if (OB_NOT_NULL(new_profile)) {
+        if (OB_SUCC(ret) && OB_NOT_NULL(new_profile)) {
           profiles_array[i] = new_profile;
           cur_metric_and_value_ptr =
               reinterpret_cast<const uint64_t *>(persist_profile + profile_head[i].offset_);
