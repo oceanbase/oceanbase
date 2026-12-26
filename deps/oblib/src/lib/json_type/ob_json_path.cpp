@@ -2651,7 +2651,8 @@ bool ObJsonPathUtil::is_utf8_unicode_charator(const char* ori, uint64_t& start, 
 bool ObJsonPathUtil::is_letter(unsigned codepoint, const char* ori, uint64_t start, uint64_t end) {
   bool ret_bool = true;
 
-  ret_bool = isalpha(codepoint);
+  // isalpha() is only defined for values that fit in unsigned char
+  ret_bool = codepoint < 0x80 && isalpha(codepoint);
   if (ret_bool) {
   } else if (!ret_bool && (codepoint >= UNICODE_EXTEND_MARK_MIN
              && codepoint <= UNICODE_EXTEND_MARK_MAX
@@ -2728,7 +2729,7 @@ bool ObJsonPathUtil::is_ecmascript_identifier(const char* name, uint64_t length)
       ret_bool = false;
       LOG_WARN_RET(OB_ERR_UNEXPECTED, "first character must be $, _ or letter.",
           K(ret_bool), K(codepoint), K(input_stream.Tell()), KCSTRING(name));
-    } else if (unicode_combining_mark(codepoint) || isdigit(codepoint)
+    } else if (unicode_combining_mark(codepoint) || (codepoint < 0x80 && isdigit(codepoint))
               || is_connector_punctuation(codepoint)
               || codepoint == 0x200C || codepoint == 0x200D){
       // unicode combining mark
