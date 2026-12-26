@@ -54,6 +54,7 @@ public:
   static int gen_partition_key_by_rowkey(ObRedisDataModel model, ObIAllocator &allocator, const ObRowkey &rowkey, ObRowkey &partition_key);
 
 private:
+  static int get_key_length(const ObString &encoded_rkey, uint32_t &key_length);
   static int hex_to_key_length(const ObString &hex_str, uint32_t &key_length);
 };
 }  // namespace table

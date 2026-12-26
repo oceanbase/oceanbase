@@ -410,7 +410,7 @@ int get_bit_count(const ObString &val, int64_t start, int64_t end, int64_t &bit_
     start += val_len;
   }
 
-  if (start > end || start >= val_len) {
+  if (val_len <= 0 || start > end || start >= val_len) {
     return ret;
   }
 

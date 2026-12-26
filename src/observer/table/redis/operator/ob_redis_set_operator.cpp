@@ -560,7 +560,7 @@ int SetCommandOperator::query_member_at_indexes(
         const ObObj &rkey_obj = tmp_next_row->get_cell(ObRedisUtil::COL_IDX_RKEY);
         if (OB_FAIL(rkey_obj.get_varbinary(encoded))) {
           LOG_WARN("fail to get db num", K(ret), K(rkey_obj));
-        } else if (ObRedisRKeyUtil::decode_subkey(encoded, tmp_subkey)) {
+        } else if (OB_FAIL(ObRedisRKeyUtil::decode_subkey(encoded, tmp_subkey))) {
           LOG_WARN("fail to decode subkey", K(ret), K(encoded));
         } else if (OB_FAIL(ob_write_string(op_temp_allocator_, tmp_subkey, member))) {
           LOG_WARN("fail to write string", K(ret), K(tmp_subkey));

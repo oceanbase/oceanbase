@@ -247,10 +247,13 @@ int ObRedisDecoder::decode_bulk_string(ObString &bulk_str)
     if (!is_valid || bulk_len < 0) {
       ret = OB_KV_REDIS_PARSE_ERROR;
       LOG_WARN("invalid length of redis array", K(ret), K(*this), K(bulk_len_str));
+    } else if (OB_UNLIKELY(bulk_len > length_ - cur_pos_ - ObRedisUtil::CRLF_LEN)) {
+      ret = OB_KV_REDIS_PARSE_ERROR;
+      LOG_WARN("bulk string exceeds the redis message", K(ret), K(*this), K(bulk_len));
     } else if (
         bulk_len > 0 &&
         OB_FAIL(ob_sub_str_shallow(ObString(length_, redis_msg_), cur_pos_, cur_pos_ + bulk_len - 1, bulk_str))) {
-      LOG_WARN("fail to do ob_sub_str", K(ret), K_(length), K(strlen(redis_msg_)));
+      LOG_WARN("fail to do ob_sub_str", K(ret), K(*this), K(bulk_len));
     } else {
       cur_pos_ += bulk_len + ObRedisUtil::CRLF_LEN;
     }

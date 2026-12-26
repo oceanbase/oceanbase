@@ -124,13 +124,9 @@ int ObRedisRKeyUtil::gen_partition_key_by_rowkey(ObRedisDataModel model,
 int ObRedisRKeyUtil::decode_subkey(const ObString &encoded_rkey, ObString &subkey)
 {
   int ret = OB_SUCCESS;
-  ObString key_length(KEY_LENGTH_HEX_LENGTH, encoded_rkey.ptr());
   uint32_t length = 0;
-  if (OB_FAIL(hex_to_key_length(key_length, length))) {
-    LOG_WARN("fail to get key length", K(ret), K(key_length));
-  } else if (encoded_rkey.length() == length + KEY_LENGTH_HEX_LENGTH) {
-    ret = OB_INVALID_ARGUMENT;
-    LOG_WARN("invalid encoded_rkey length", K(ret), K(encoded_rkey));
+  if (OB_FAIL(get_key_length(encoded_rkey, length))) {
+    LOG_WARN("fail to get key length", K(ret), K(encoded_rkey));
   } else {
     int diff = KEY_LENGTH_HEX_LENGTH + length + IS_DATA_LENGTH;
     subkey = ObString(encoded_rkey.length() - diff, encoded_rkey.ptr() + diff);
@@ -141,13 +137,9 @@ int ObRedisRKeyUtil::decode_subkey(const ObString &encoded_rkey, ObString &subke
 int ObRedisRKeyUtil::decode_key(const ObString &encoded_rkey, ObString &key)
 {
   int ret = OB_SUCCESS;
-  ObString key_length(KEY_LENGTH_HEX_LENGTH, encoded_rkey.ptr());
   uint32_t length = 0;
-  if (OB_FAIL(hex_to_key_length(key_length, length))) {
-    LOG_WARN("fail to get key length", K(ret), K(key_length));
-  } else if (encoded_rkey.length() == length + KEY_LENGTH_HEX_LENGTH) {
-    ret = OB_INVALID_ARGUMENT;
-    LOG_WARN("invalid encoded_rkey length", K(ret), K(encoded_rkey));
+  if (OB_FAIL(get_key_length(encoded_rkey, length))) {
+    LOG_WARN("fail to get key length", K(ret), K(encoded_rkey));
   } else {
     key = ObString(length, encoded_rkey.ptr() + KEY_LENGTH_HEX_LENGTH);
   }
@@ -157,13 +149,9 @@ int ObRedisRKeyUtil::decode_key(const ObString &encoded_rkey, ObString &key)
 int ObRedisRKeyUtil::decode_is_data(const ObString &encoded_rkey, bool &is_data)
 {
   int ret = OB_SUCCESS;
-  ObString key_length(KEY_LENGTH_HEX_LENGTH, encoded_rkey.ptr());
   uint32_t length = 0;
-  if (OB_FAIL(hex_to_key_length(key_length, length))) {
-    LOG_WARN("fail to get key length", K(ret), K(key_length));
-  } else if (encoded_rkey.length() == length + KEY_LENGTH_HEX_LENGTH) {
-    ret = OB_INVALID_ARGUMENT;
-    LOG_WARN("invalid encoded_rkey length", K(ret), K(encoded_rkey));
+  if (OB_FAIL(get_key_length(encoded_rkey, length))) {
+    LOG_WARN("fail to get key length", K(ret), K(encoded_rkey));
   } else {
     int diff = KEY_LENGTH_HEX_LENGTH + length;
     ObString is_data_str(IS_DATA_LENGTH, encoded_rkey.ptr() + diff);
@@ -176,13 +164,9 @@ int ObRedisRKeyUtil::decode(ObIAllocator &allocator, const ObString &encoded_rke
                             ObRedisRKey *&rkey)
 {
   int ret = OB_SUCCESS;
-  ObString key_length(KEY_LENGTH_HEX_LENGTH, encoded_rkey.ptr());
   uint32_t length = 0;
-  if (OB_FAIL(hex_to_key_length(key_length, length))) {
-    LOG_WARN("fail to get key length", K(ret), K(key_length));
-  } else if (encoded_rkey.length() == length + KEY_LENGTH_HEX_LENGTH) {
-    ret = OB_INVALID_ARGUMENT;
-    LOG_WARN("invalid encoded_rkey length", K(ret), K(encoded_rkey));
+  if (OB_FAIL(get_key_length(encoded_rkey, length))) {
+    LOG_WARN("fail to get key length", K(ret), K(encoded_rkey));
   } else {
     int diff = KEY_LENGTH_HEX_LENGTH;
     ObString key(length, encoded_rkey.ptr() + diff);
@@ -201,6 +185,26 @@ int ObRedisRKeyUtil::decode(ObIAllocator &allocator, const ObString &encoded_rke
       LOG_WARN("fail to alloc memory", K(ret), K(key), K(is_data), K(subkey));
     } else {
       rkey = tmp_rkey;
+    }
+  }
+  return ret;
+}
+
+// encoded_rkey: key length in hex + key + is_data + subkey(may be empty)
+int ObRedisRKeyUtil::get_key_length(const ObString &encoded_rkey, uint32_t &key_length)
+{
+  int ret = OB_SUCCESS;
+  const int64_t max_key_length = static_cast<int64_t>(encoded_rkey.length()) - KEY_LENGTH_HEX_LENGTH - IS_DATA_LENGTH;
+  if (OB_UNLIKELY(max_key_length < 0)) {
+    ret = OB_INVALID_ARGUMENT;
+    LOG_WARN("invalid encoded_rkey length", K(ret), K(encoded_rkey));
+  } else {
+    ObString key_length_str(KEY_LENGTH_HEX_LENGTH, encoded_rkey.ptr());
+    if (OB_FAIL(hex_to_key_length(key_length_str, key_length))) {
+      LOG_WARN("fail to get key length", K(ret), K(key_length_str));
+    } else if (OB_UNLIKELY(static_cast<int64_t>(key_length) > max_key_length)) {
+      ret = OB_INVALID_ARGUMENT;
+      LOG_WARN("invalid encoded_rkey length", K(ret), K(encoded_rkey), K(key_length), K(max_key_length));
     }
   }
   return ret;

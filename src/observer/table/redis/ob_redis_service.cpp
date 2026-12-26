@@ -268,10 +268,11 @@ int ObRedisService::execute_cmd_single(ObRedisSingleCtx &ctx)
   bool is_rollback = (OB_SUCCESS != ret);
   if (OB_NOT_NULL(cmd)) {
     int tmp_ret = OB_SUCCESS;
+    const bool need_snapshot = cmd->need_snapshot();
     // cmd pointer need manual destruction
     cmd->~RedisCommand();
     // exec end_trans regardless of whether ret is OB_SUCCESS
-    if (OB_SUCCESS != (tmp_ret = end_trans(ctx, cmd->need_snapshot(), is_rollback))) {
+    if (OB_SUCCESS != (tmp_ret = end_trans(ctx, need_snapshot, is_rollback))) {
       LOG_WARN("fail to end trans", K(ret), K(is_rollback));
       ret = COVER_SUCC(tmp_ret);
     }
