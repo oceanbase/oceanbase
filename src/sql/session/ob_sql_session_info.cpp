@@ -5429,6 +5429,9 @@ int ObControlInfoEncoder::deserialize(ObSQLSessionInfo &sess, const char *buf, c
   } else if (extra_type != FLT_TYPE_CONTROL_INFO) {
     ret = OB_INVALID_ARGUMENT;
     LOG_WARN("invalid extra type", K(extra_type), K(ret));
+  } else if (OB_UNLIKELY(v_len < 0 || v_len > data_len - pos)) {
+    ret = OB_INVALID_ARGUMENT;
+    LOG_WARN("invalid control info length", K(ret), K(v_len), K(data_len), K(pos));
   } else if (OB_FAIL(con.deserialize(buf, pos+v_len, pos))) {
     LOG_WARN("failed to resolve control info", K(v_len), K(pos));
   } else if (OB_FAIL(ObProtoTransUtil::resolve_type_and_len(buf, data_len, pos, id, v_len))) {

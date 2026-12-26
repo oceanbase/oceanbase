@@ -2778,18 +2778,28 @@ void ObBasicSessionInfo::get_cur_sql_id(char *sql_id_buf, int64_t sql_id_buf_siz
 int ObBasicSessionInfo::set_flt_trace_id(ObString trace_id)
 {
   int ret = OB_SUCCESS;
-  MEMSET(flt_vars_.flt_trace_id_, 0x00, common::OB_MAX_UUID_LENGTH + 1);
-  flt_vars_.flt_trace_id_[0] = 0xFF;
-  MEMCPY(flt_vars_.flt_trace_id_+1, trace_id.ptr(), common::OB_MAX_UUID_LENGTH);
+  if (OB_ISNULL(trace_id.ptr()) || OB_UNLIKELY(trace_id.length() < common::OB_MAX_UUID_LENGTH)) {
+    ret = OB_INVALID_ARGUMENT;
+    LOG_WARN("invalid full link trace trace id", K(ret), KP(trace_id.ptr()), K(trace_id.length()));
+  } else {
+    MEMSET(flt_vars_.flt_trace_id_, 0x00, common::OB_MAX_UUID_LENGTH + 1);
+    flt_vars_.flt_trace_id_[0] = 0xFF;
+    MEMCPY(flt_vars_.flt_trace_id_+1, trace_id.ptr(), common::OB_MAX_UUID_LENGTH);
+  }
   return ret;
 }
 
 int ObBasicSessionInfo::set_flt_span_id(ObString span_id)
 {
   int ret = OB_SUCCESS;
-  MEMSET(flt_vars_.flt_span_id_, 0x00, common::OB_MAX_UUID_LENGTH + 1);
-  flt_vars_.flt_span_id_[0] = 0xFF;
-  MEMCPY(flt_vars_.flt_span_id_+1, span_id.ptr(), common::OB_MAX_UUID_LENGTH);
+  if (OB_ISNULL(span_id.ptr()) || OB_UNLIKELY(span_id.length() < common::OB_MAX_UUID_LENGTH)) {
+    ret = OB_INVALID_ARGUMENT;
+    LOG_WARN("invalid full link trace span id", K(ret), KP(span_id.ptr()), K(span_id.length()));
+  } else {
+    MEMSET(flt_vars_.flt_span_id_, 0x00, common::OB_MAX_UUID_LENGTH + 1);
+    flt_vars_.flt_span_id_[0] = 0xFF;
+    MEMCPY(flt_vars_.flt_span_id_+1, span_id.ptr(), common::OB_MAX_UUID_LENGTH);
+  }
   return ret;
 }
 
