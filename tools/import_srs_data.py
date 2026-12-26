@@ -79,7 +79,7 @@ class SrsDataImporter:
             print("ERROR: " + sql)
             print(err)
             self.conn.rollback()
-            print("ERROR: failed to import srs data")
+            sys.exit("ERROR: failed to import srs data")
         else:
             print("INFO: succeed to import srs data")
 
@@ -117,7 +117,7 @@ def main():
         srs_data_importer.execute_sql()
         srs_data_importer.check_result()
     else:
-        print("ERROR: cannot import srs data when upgrade_mode is true")
+        sys.exit("ERROR: cannot import srs data when upgrade_mode is true")
 
 if __name__ == "__main__":
     main()
