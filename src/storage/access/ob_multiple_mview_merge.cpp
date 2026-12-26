@@ -471,6 +471,8 @@ int ObMviewMergeWrapper::get_mview_merge(
   if (OB_FAIL(ret) && nullptr != tmp_merge) {
     tmp_merge->~ObMviewMerge();
     context.stmt_allocator_->free(tmp_merge);
+    // tmp_merge may be the cached one
+    merges_[iter_type] = nullptr;
   }
   return ret;
 }
