@@ -461,9 +461,11 @@ int ObTableLSExecuteP::HTableLSExecuteIter::get_family_from_op(ObTableSingleOp &
 {
   int ret = OB_SUCCESS;
   ObObj qualifier;
-  const ObTableSingleOpEntity &single_entity = curr_single_op.get_entities().at(0);
   if (curr_single_op.get_op_type() != ObTableOperationType::SCAN) {
-    if (OB_FAIL(single_entity.get_rowkey_value(ObHTableConstants::COL_IDX_Q, qualifier))) {
+    if (OB_UNLIKELY(curr_single_op.get_entities().empty())) {
+      ret = OB_INVALID_ARGUMENT;
+      LOG_WARN("entity is empty", K(ret), K(curr_single_op));
+    } else if (OB_FAIL(curr_single_op.get_entities().at(0).get_rowkey_value(ObHTableConstants::COL_IDX_Q, qualifier))) {
       LOG_WARN("fail to get qualifier value", K(ret));
     } else if (OB_NOT_NULL(qualifier.get_string().find('.'))) {
       family = qualifier.get_string().split_on('.');
@@ -1320,12 +1322,19 @@ int ObTableLSExecuteP::execute_htable_tablet_ops(ObTableTabletOp &tablet_ops,
                                                  ObTableTabletOpResult &tablet_result)
 {
   int ret = OB_SUCCESS;
-  ObTableOperationType::Type first_op_type = tablet_ops.at(0).get_op_type();
-  bool is_same_type_batch_ops = (first_op_type == ObTableOperationType::INSERT_OR_UPDATE
-                            || first_op_type == ObTableOperationType::DEL) && !is_tablegroup_req_;
+  bool is_same_type_batch_ops = false;
+  if (OB_UNLIKELY(tablet_ops.empty())) {
+    ret = OB_INVALID_ARGUMENT;
+    LOG_WARN("tablet operations count is less than 1", K(ret), K(tablet_ops));
+  } else {
+    ObTableOperationType::Type first_op_type = tablet_ops.at(0).get_op_type();
+    is_same_type_batch_ops = (first_op_type == ObTableOperationType::INSERT_OR_UPDATE
+                              || first_op_type == ObTableOperationType::DEL) && !is_tablegroup_req_;
+  }
   // TODO: this is a bypassing path to keep the same logic as the original,
   // need to optimize and use HTableLSExecuteIter directly
-  if (is_same_type_batch_ops && tablet_ops.is_same_type()) {
+  if (OB_FAIL(ret)) {
+  } else if (is_same_type_batch_ops && tablet_ops.is_same_type()) {
     if (OB_ISNULL(arg_.ls_op_)) {
       ret = OB_ERR_UNEXPECTED;
       LOG_WARN("ls op is null", K(ret));
@@ -1737,6 +1746,9 @@ int ObTableLSExecuteP::init_batch_ctx(const table::ObTableTabletOp &tablet_op,
       ret = OB_NOT_SUPPORTED;
       LOG_USER_ERROR(OB_NOT_SUPPORTED, "check_and_insertup in batch");
       LOG_WARN("invalid single op type", KR(ret), "single op type", single_op.get_op_type());
+    } else if (OB_UNLIKELY(single_op.get_entities().empty())) {
+      ret = OB_INVALID_ARGUMENT;
+      LOG_WARN("entity is empty", K(ret), K(i), K(single_op));
     } else {
       ObTableOperation table_op;
       table_op.set_entity(single_op.get_entities().at(0));
@@ -1918,16 +1930,21 @@ int ObTableLSExecuteP::add_dict_and_bm_to_result_entity(const ObTableTabletOp &t
 
   for (int i = 0; i < tablet_result.count() && OB_SUCC(ret); i++) {
     const ObTableSingleOp &single_op = tablet_op.at(i);
-    const ObTableSingleOpEntity &req_entity = single_op.get_entities().at(0);
-    ObTableSingleOpEntity *result_entity = static_cast<ObTableSingleOpEntity *>(tablet_result.at(i).get_entity());
-    bool need_rebuild_bitmap = ls_op.need_all_prop_bitmap() && single_op.get_op_type() == ObTableOperationType::GET;
-    result_entity->set_dictionary(&ls_result.get_rowkey_names(), &ls_result.get_properties_names());
-    if (need_rebuild_bitmap) { // construct result entity bitmap based on all columns dict
-      if (OB_FAIL(result_entity->construct_names_bitmap_by_dict(req_entity))) {
-        LOG_WARN("fail to construct name bitmap by all columns", K(ret), K(i));
+    if (OB_UNLIKELY(single_op.get_entities().empty())) {
+      ret = OB_INVALID_ARGUMENT;
+      LOG_WARN("entity is empty", K(ret), K(i), K(single_op));
+    } else {
+      const ObTableSingleOpEntity &req_entity = single_op.get_entities().at(0);
+      ObTableSingleOpEntity *result_entity = static_cast<ObTableSingleOpEntity *>(tablet_result.at(i).get_entity());
+      bool need_rebuild_bitmap = ls_op.need_all_prop_bitmap() && single_op.get_op_type() == ObTableOperationType::GET;
+      result_entity->set_dictionary(&ls_result.get_rowkey_names(), &ls_result.get_properties_names());
+      if (need_rebuild_bitmap) { // construct result entity bitmap based on all columns dict
+        if (OB_FAIL(result_entity->construct_names_bitmap_by_dict(req_entity))) {
+          LOG_WARN("fail to construct name bitmap by all columns", K(ret), K(i));
+        }
+      } else if (OB_FAIL(result_entity->construct_names_bitmap(req_entity))) { // directly use request bitmap as result bitmap
+        LOG_WARN("fail to construct name bitmap", K(ret), K(i));
       }
-    } else if (OB_FAIL(result_entity->construct_names_bitmap(req_entity))) { // directly use request bitmap as result bitmap
-      LOG_WARN("fail to construct name bitmap", K(ret), K(i));
     }
   }
   return ret;

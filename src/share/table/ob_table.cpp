@@ -3059,7 +3059,13 @@ OB_DEF_DESERIALIZE(ObTableSingleOp, )
     OB_UNIS_DECODE(entities_size);
 
     if (OB_SUCC(ret)) {
-      if (OB_FAIL(entities_.prepare_allocate(entities_size))) {
+      if (OB_UNLIKELY(entities_size < 1
+          && op_type_ != ObTableOperationType::SCAN
+          && op_type_ != ObTableOperationType::QUERY_AND_MUTATE)) {
+        // only query-driven operations can be executed without an entity
+        ret = OB_INVALID_ARGUMENT;
+        LOG_WARN("single op should have at least one entity", K(ret), K(entities_size), K_(op_type));
+      } else if (OB_FAIL(entities_.prepare_allocate(entities_size))) {
         LOG_WARN("failed to prepare allocate single op entities", K(ret), K(entities_size));
       }
       for (int64_t i = 0; OB_SUCC(ret) && i < entities_size; ++i) {

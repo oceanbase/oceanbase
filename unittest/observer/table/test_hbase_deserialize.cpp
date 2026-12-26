@@ -826,6 +826,27 @@ TEST_F(TestHbaseDeserialize, reject_missing_table_objects)
   EXPECT_EQ(0, entity.get_properties_count());
 }
 
+TEST_F(TestHbaseDeserialize, reject_single_op_without_entity)
+{
+  const ObTableOperationType::Type op_types[] = {ObTableOperationType::GET,
+                                                 ObTableOperationType::INSERT_OR_UPDATE,
+                                                 ObTableOperationType::DEL};
+  for (int64_t i = 0; i < ARRAYSIZEOF(op_types); ++i) {
+    char buf[1024];
+    int64_t data_len = 0;
+    ObTableSingleOp src_op;
+    src_op.set_operation_type(op_types[i]);
+    ASSERT_EQ(OB_SUCCESS, src_op.serialize(buf, sizeof(buf), data_len));
+
+    ObArenaAllocator allocator;
+    ObTableSingleOp dst_op;
+    dst_op.set_deserialize_allocator(&allocator);
+    int64_t pos = 0;
+    EXPECT_EQ(OB_INVALID_ARGUMENT, dst_op.deserialize(buf, data_len, pos));
+    EXPECT_TRUE(dst_op.get_entities().empty());
+  }
+}
+
 int main(int argc, char **argv)
 {
   OB_LOGGER.set_log_level("INFO");
