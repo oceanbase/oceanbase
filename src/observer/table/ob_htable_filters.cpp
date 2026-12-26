@@ -1864,7 +1864,17 @@ int RowTracker::update_with(const ObString &cur_row, const ObPair<ObString, ObSt
     ObString fuzzy_meta = fuzzy_data.right_;
     bool loop = true;
     for (int i = 0; i < result.length() && !increased && loop; i++) {
-      if (i >= fuzzy_meta.length() || fuzzy_meta[i] == 0) {
+      if (i >= cur_row.length()) {
+        // cur_row matches so far but is shorter than the fuzzy key
+        if (is_reversed_) {
+          // rows prefixed with cur_row are larger than cur_row, they have been passed in reversed scan
+          loop = false;
+        } else {
+          // the rest of the fuzzy key makes result larger than cur_row, keep at least one more byte
+          increased = true;
+          to_inc = i;
+        }
+      } else if (i >= fuzzy_meta.length() || fuzzy_meta[i] == 0) {
         result.ptr()[i] = cur_row[i];
         if (!order_->isMax(cur_row[i])) {
           to_inc = i;
@@ -1903,7 +1913,7 @@ int RowTracker::update_with(const ObString &cur_row, const ObPair<ObString, ObSt
       } else {
         ObString trim_result;
         int offset = OB_MAX(fuzzy_meta.length() - 1, result.length() - 1);
-        while (offset > 0 && fuzzy_meta[offset] == 0) {
+        while (offset > 0 && (offset >= fuzzy_meta.length() || fuzzy_meta[offset] == 0)) {
           offset--;
         }
         offset = OB_MAX(offset, to_inc);
@@ -1995,9 +2005,15 @@ int RowTracker::next_row(ObString &row)
 int FuzzyRowFilter::init(const ObHTableCell &cell)
 {
   int ret = OB_SUCCESS;
-  ARRAY_FOREACH_NORET((fuzzy_key_), idx) {
+  ARRAY_FOREACH(fuzzy_key_, idx) {
     ObPair<ObString, ObString> *it = fuzzy_key_.at(idx);
-    if (nullptr != it) {
+    if (nullptr == it) {
+      // do nothing, row tracker will report it
+    } else if (OB_UNLIKELY(it->left_.length() != it->right_.length())) {
+      ret = OB_INVALID_ARGUMENT;
+      LOG_WARN("fuzzy key length does not match fuzzy meta length", K(ret), K(idx),
+               K(it->left_.length()), K(it->right_.length()));
+    } else {
       ObString meta = it->right_;
       for (int i = 0; i < meta.length(); i++) {
         if ('0' == meta[i]) {
@@ -2009,7 +2025,8 @@ int FuzzyRowFilter::init(const ObHTableCell &cell)
       }
     }
   }
-  if (nullptr == (row_tracker_ = OB_NEWx(RowTracker, &allocator_, allocator_, fuzzy_key_, is_reversed()))) {
+  if (OB_FAIL(ret)) {
+  } else if (nullptr == (row_tracker_ = OB_NEWx(RowTracker, &allocator_, allocator_, fuzzy_key_, is_reversed()))) {
     ret = OB_ALLOCATE_MEMORY_FAILED;
     LOG_WARN("no memory", K(ret));
   } else if (OB_FAIL(row_tracker_->init(cell.get_rowkey()))) {

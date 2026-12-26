@@ -128,6 +128,58 @@ TEST_F(TestHFilterParser, basic_test)
   is_equal_content(tmp_file, result_file);
 }
 
+typedef hfilter::ObPair<ObString, ObString> FuzzyKey;
+
+static void check_fuzzy_next_row(const ObString &row,
+                                 const ObString &key,
+                                 const ObString &meta,
+                                 bool is_reversed,
+                                 const ObString &expected)
+{
+  ObArenaAllocator allocator;
+  ObSEArray<FuzzyKey*, 1> keys;
+  FuzzyKey pair(key, meta);
+  ASSERT_EQ(OB_SUCCESS, keys.push_back(&pair));
+  hfilter::RowTracker tracker(allocator, keys, is_reversed);
+  ASSERT_EQ(OB_SUCCESS, tracker.init(row));
+  ObString next_row;
+  ASSERT_EQ(OB_SUCCESS, tracker.next_row(next_row));
+  ASSERT_TRUE(expected == next_row);
+}
+
+// meta: -1 is fixed position, 0 is non-fixed position
+TEST_F(TestHFilterParser, fuzzy_row_length_mismatch_with_key)
+{
+  // row is shorter than fuzzy key
+  ASSERT_NO_FATAL_FAILURE(check_fuzzy_next_row(ObString(2, "ab"), ObString(4, "abcd"),
+      ObString(4, "\xff\xff\xff\xff"), false, ObString(4, "abcd")));
+  ASSERT_NO_FATAL_FAILURE(check_fuzzy_next_row(ObString(3, "abc"), ObString(4, "ab\0\0"),
+      ObString(4, "\xff\xff\0\0"), false, ObString(4, "abc\0")));
+  ASSERT_NO_FATAL_FAILURE(check_fuzzy_next_row(ObString(3, "abc"), ObString(4, "ab\0d"),
+      ObString(4, "\xff\xff\0\xff"), true, ObString(4, "abbd")));
+  // row is longer than fuzzy key
+  ASSERT_NO_FATAL_FAILURE(check_fuzzy_next_row(ObString(4, "aazz"), ObString(2, "ab"),
+      ObString(2, "\xff\xff"), false, ObString(2, "ab")));
+}
+
+TEST_F(TestHFilterParser, fuzzy_key_and_meta_length_mismatch)
+{
+  ObArenaAllocator allocator;
+  ObObj cells[4];
+  cells[0].set_varbinary(ObString(2, "ab"));
+  cells[1].set_varbinary(ObString(1, "q"));
+  cells[2].set_int(-1);
+  cells[3].set_varbinary(ObString(1, "v"));
+  ObNewRow row(cells, 4);
+  ObHTableCellEntity cell(&row);
+  ObSEArray<FuzzyKey*, 1> keys;
+  FuzzyKey pair(ObString(1, "a"), ObString(3, "000"));
+  ASSERT_EQ(OB_SUCCESS, keys.push_back(&pair));
+  hfilter::FuzzyRowFilter filter(allocator, keys);
+  hfilter::Filter::ReturnCode ret_code = hfilter::Filter::ReturnCode::INCLUDE;
+  ASSERT_EQ(OB_INVALID_ARGUMENT, filter.filter_cell(cell, ret_code));
+}
+
 int main(int argc, char **argv)
 {
   OB_LOGGER.set_log_level("INFO");
