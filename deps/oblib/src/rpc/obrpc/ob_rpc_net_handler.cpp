@@ -100,7 +100,8 @@ int ObRpcNetHandler::try_decode_keepalive(easy_message_t *ms, int &result)
             }
 
             ms->input->pos += full_demanded_len;
-            if (dlen > 0) {
+            // type, flag and group take one byte each, ignore a payload too short to hold them
+            if (dlen >= 3) {
               keepalive_payload = net_header + common::OB_NET_HEADER_LENGTH;
               type = static_cast<uint8_t> (keepalive_payload[0]);
               flag = static_cast<uint8_t> (keepalive_payload[1]);
