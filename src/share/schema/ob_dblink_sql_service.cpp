@@ -155,11 +155,11 @@ int ObDbLinkSqlService::add_normal_columns(const ObDbLinkBaseInfo &dblink_info,
       }
     }
   } else {
-    if (OB_FAIL(dml.add_column("host_ip", dblink_info.get_host_name()))) {
+    if (OB_FAIL(dml.add_column("host_ip", ObHexEscapeSqlStr(dblink_info.get_host_name())))) {
       LOG_WARN("failed to add host_ip columns", K(ret));
     } else if (OB_FAIL(dml.add_column("host_port", dblink_info.get_host_port()))) {
       LOG_WARN("failed to add host_port columns", K(ret));
-    } else if (OB_FAIL(dml.add_column("reverse_host_ip", dblink_info.get_reverse_host_name()))) {
+    } else if (OB_FAIL(dml.add_column("reverse_host_ip", ObHexEscapeSqlStr(dblink_info.get_reverse_host_name())))) {
       LOG_WARN("failed to add reverse_host_ip columns", K(ret));
     } else if (OB_FAIL(dml.add_column("reverse_host_port", dblink_info.get_reverse_host_port()))) {
       LOG_WARN("failed to add reverse_host_port columns", K(ret));
@@ -169,19 +169,19 @@ int ObDbLinkSqlService::add_normal_columns(const ObDbLinkBaseInfo &dblink_info,
     // do nothing
   } else if (OB_FAIL(dml.add_column("dblink_name", ObHexEscapeSqlStr(dblink_info.get_dblink_name())))
           || OB_FAIL(dml.add_column("owner_id", extract_owner_id))
-          || OB_FAIL(dml.add_column("cluster_name", dblink_info.get_cluster_name()))
-          || OB_FAIL(dml.add_column("tenant_name", dblink_info.get_tenant_name()))
-          || OB_FAIL(dml.add_column("user_name", dblink_info.get_user_name()))
+          || OB_FAIL(dml.add_column("cluster_name", ObHexEscapeSqlStr(dblink_info.get_cluster_name())))
+          || OB_FAIL(dml.add_column("tenant_name", ObHexEscapeSqlStr(dblink_info.get_tenant_name())))
+          || OB_FAIL(dml.add_column("user_name", ObHexEscapeSqlStr(dblink_info.get_user_name())))
           || OB_FAIL(dml.add_column("driver_proto", dblink_info.get_driver_proto()))
           || OB_FAIL(dml.add_column("flag", dblink_info.get_flag()))
-          || OB_FAIL(dml.add_column("service_name", dblink_info.get_service_name()))
-          || OB_FAIL(dml.add_column("conn_string", dblink_info.get_conn_string()))
-          || OB_FAIL(dml.add_column("authusr", dblink_info.get_authusr())) //no use
-          || OB_FAIL(dml.add_column("authpwd", dblink_info.get_authpwd())) //no use
-          || OB_FAIL(dml.add_column("passwordx", dblink_info.get_passwordx())) //no use
-          || OB_FAIL(dml.add_column("authpwdx", dblink_info.get_authpwdx())) //no use
+          || OB_FAIL(dml.add_column("service_name", ObHexEscapeSqlStr(dblink_info.get_service_name())))
+          || OB_FAIL(dml.add_column("conn_string", ObHexEscapeSqlStr(dblink_info.get_conn_string())))
+          || OB_FAIL(dml.add_column("authusr", ObHexEscapeSqlStr(dblink_info.get_authusr()))) //no use
+          || OB_FAIL(dml.add_column("authpwd", ObHexEscapeSqlStr(dblink_info.get_authpwd()))) //no use
+          || OB_FAIL(dml.add_column("passwordx", ObHexEscapeSqlStr(dblink_info.get_passwordx()))) //no use
+          || OB_FAIL(dml.add_column("authpwdx", ObHexEscapeSqlStr(dblink_info.get_authpwdx()))) //no use
           // oracle store plain text of password in link$, so need not encrypt.
-          || OB_FAIL(dml.add_column("password", dblink_info.get_password()))) {
+          || OB_FAIL(dml.add_column("password", ObHexEscapeSqlStr(dblink_info.get_password())))) {
     LOG_WARN("failed to add normal columns", K(ret));
   } else {
     const ObString &encrypted_password = dblink_info.get_encrypted_password();
@@ -217,10 +217,10 @@ int ObDbLinkSqlService::add_normal_columns(const ObDbLinkBaseInfo &dblink_info,
       ret = OB_ERR_UNEXPECTED;
       LOG_WARN("password need be empty when MIN_DATA_VERSION is DATA_VERSION_4_1_0_0 or above", K(ret), K(password));
     } else if (OB_FAIL(dml.add_column("encrypted_password", encrypted_password))
-              || OB_FAIL(dml.add_column("reverse_cluster_name", dblink_info.get_reverse_cluster_name()))
-              || OB_FAIL(dml.add_column("reverse_tenant_name", dblink_info.get_reverse_tenant_name()))
-              || OB_FAIL(dml.add_column("reverse_user_name", dblink_info.get_reverse_user_name()))
-              || OB_FAIL(dml.add_column("reverse_password", dblink_info.get_reverse_password()))) {
+              || OB_FAIL(dml.add_column("reverse_cluster_name", ObHexEscapeSqlStr(dblink_info.get_reverse_cluster_name())))
+              || OB_FAIL(dml.add_column("reverse_tenant_name", ObHexEscapeSqlStr(dblink_info.get_reverse_tenant_name())))
+              || OB_FAIL(dml.add_column("reverse_user_name", ObHexEscapeSqlStr(dblink_info.get_reverse_user_name())))
+              || OB_FAIL(dml.add_column("reverse_password", ObHexEscapeSqlStr(dblink_info.get_reverse_password())))) {
       LOG_WARN("failed to add encrypted_password column", K(ret), K(encrypted_password));
     }
     if (OB_FAIL(ret)) {
@@ -230,7 +230,7 @@ int ObDbLinkSqlService::add_normal_columns(const ObDbLinkBaseInfo &dblink_info,
         ret = OB_NOT_SUPPORTED;
         LOG_WARN("some column of dblink_info is not empty when MIN_DATA_VERSION is below DATA_VERSION_4_2_0_0", K(ret), K(dblink_info.get_database_name()));
       }
-    } else if (OB_FAIL(dml.add_column("database_name", dblink_info.get_database_name()))) {
+    } else if (OB_FAIL(dml.add_column("database_name", ObHexEscapeSqlStr(dblink_info.get_database_name())))) {
       LOG_WARN("failed to add normal database_name", K(dblink_info.get_database_name()), K(ret));
     }
   }

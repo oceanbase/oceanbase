@@ -223,7 +223,7 @@ int ObTenantSqlService::replace_tenant(
           || OB_FAIL(dml.add_column(OBJ_GET_K(tenant_schema, locked)))
           || OB_FAIL(dml.add_column("zone_list", zone_list_buf))
           || OB_FAIL(dml.add_column("primary_zone", ObHexEscapeSqlStr(primary_zone)))
-          || OB_FAIL(dml.add_column("info", tenant_schema.get_comment()))
+          || OB_FAIL(dml.add_column("info", ObHexEscapeSqlStr(tenant_schema.get_comment())))
           || OB_FAIL(dml.add_column("collation_type", CS_TYPE_INVALID))
           || OB_FAIL(dml.add_column("locality", ObHexEscapeSqlStr(locality)))
           || OB_FAIL(dml.add_column("previous_locality", ObHexEscapeSqlStr(previous_locality)))
