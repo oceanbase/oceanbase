@@ -9,6 +9,7 @@
 #include "share/stat/ob_dbms_stats_utils.h"
 #include "observer/ob_sql_client_decorator.h"
 #include "share/stat/ob_dbms_stats_history_manager.h"
+#include "sql/ob_sql_utils.h"
 
 namespace oceanbase {
 using namespace sql;
@@ -72,6 +73,44 @@ namespace common {
                                     n11, n12, n13, d1,t1, r1, r2, r3, ch1, cl1, bl1, ob_spec1,\
                                     ob_spec2, ob_spec3 from %.*s where c5 = '%.*s' and c1 = '%.*s'"
 
+// The sql built in this file is executed by an oracle proxy in oracle mode and by the default (mysql)
+// proxy otherwise, see do_execute_sql and do_import_stats, so escape strings according to the current mode.
+static int escape_stat_literal(ObIAllocator &allocator, const ObString &src, ObString &dst)
+{
+  int ret = OB_SUCCESS;
+  const ObHexEscapeSqlStr escape_str(src, false, lib::is_oracle_mode());
+  const int64_t buf_len = src.length() + escape_str.get_extra_length() + 1;
+  char *buf = NULL;
+  if (OB_ISNULL(buf = static_cast<char *>(allocator.alloc(buf_len)))) {
+    ret = OB_ALLOCATE_MEMORY_FAILED;
+    LOG_WARN("failed to alloc memory", K(ret), K(buf_len));
+  } else {
+    const int64_t pos = escape_str.to_string(buf, buf_len);
+    dst.assign_ptr(buf, static_cast<int32_t>(pos));
+  }
+  return ret;
+}
+
+static int append_stat_table_name(const ObString &db_name, const ObString &tab_name, ObSqlString &sql_str)
+{
+  int ret = OB_SUCCESS;
+  ObArenaAllocator allocator("StatExpImp");
+  ObString new_db_name;
+  ObString new_tab_name;
+  if (OB_FAIL(ObSQLUtils::generate_new_name_with_escape_character(allocator, db_name, new_db_name,
+                                                                  lib::is_oracle_mode()))) {
+    LOG_WARN("failed to generate new name with escape character", K(ret), K(db_name));
+  } else if (OB_FAIL(ObSQLUtils::generate_new_name_with_escape_character(allocator, tab_name, new_tab_name,
+                                                                         lib::is_oracle_mode()))) {
+    LOG_WARN("failed to generate new name with escape character", K(ret), K(tab_name));
+  } else if (OB_FAIL(sql_str.append_fmt(lib::is_oracle_mode() ? "\"%.*s\".\"%.*s\"" : "`%.*s`.`%.*s`",
+                                        new_db_name.length(), new_db_name.ptr(),
+                                        new_tab_name.length(), new_tab_name.ptr()))) {
+    LOG_WARN("failed to append format", K(ret));
+  }
+  return ret;
+}
+
 int ObDbmsStatsExportImport::create_stat_table(ObExecContext &ctx,
                                                const ObTableStatParam &param)
 {
@@ -93,17 +132,21 @@ int ObDbmsStatsExportImport::create_oracle_stat_table(ObExecContext &ctx,
 {
   int ret = OB_SUCCESS;
   ObSqlString raw_sql;
-  if (OB_FAIL(raw_sql.append_fmt("CREATE TABLE \"%.*s\".\"%.*s\"",
-                                  param.db_name_.length(), param.db_name_.ptr(),
-                                  param.tab_name_.length(), param.tab_name_.ptr()))) {
-    LOG_WARN("failed to append format", K(ret));
+  ObArenaAllocator allocator("StatExpImp");
+  ObString tab_group;
+  if (OB_FAIL(escape_stat_literal(allocator, param.tab_group_, tab_group))) {
+    LOG_WARN("failed to escape string", K(ret));
+  } else if (OB_FAIL(raw_sql.append("CREATE TABLE "))) {
+    LOG_WARN("failed to append", K(ret));
+  } else if (OB_FAIL(append_stat_table_name(param.db_name_, param.tab_name_, raw_sql))) {
+    LOG_WARN("failed to append table name", K(ret));
   } else if (OB_FAIL(raw_sql.append(CREATE_ORACLE_STAT_TABLE))) {
     LOG_WARN("failed to append format", K(ret));
   } else if (param.tab_group_.empty() && OB_FAIL(raw_sql.append(";"))) {
     LOG_WARN("failed to append format", K(ret));
   } else if (!param.tab_group_.empty() &&
              OB_FAIL(raw_sql.append_fmt(" tablegroup = '%.*s';",
-                                        param.tab_group_.length(), param.tab_group_.ptr()))) {
+                                        tab_group.length(), tab_group.ptr()))) {
     LOG_WARN("failed to append format", K(ret));
   } else if (OB_FAIL(do_execute_sql(ctx, param.tenant_id_, raw_sql))) {
     LOG_WARN("failed to do execute sql", K(ret));
@@ -116,17 +159,21 @@ int ObDbmsStatsExportImport::create_mysql_stat_table(ObExecContext &ctx,
 {
   int ret = OB_SUCCESS;
   ObSqlString raw_sql;
-  if (OB_FAIL(raw_sql.append_fmt("CREATE TABLE `%.*s`.`%.*s`",
-                                 param.db_name_.length(), param.db_name_.ptr(),
-                                 param.tab_name_.length(), param.tab_name_.ptr()))) {
-    LOG_WARN("failed to append format", K(ret));
+  ObArenaAllocator allocator("StatExpImp");
+  ObString tab_group;
+  if (OB_FAIL(escape_stat_literal(allocator, param.tab_group_, tab_group))) {
+    LOG_WARN("failed to escape string", K(ret));
+  } else if (OB_FAIL(raw_sql.append("CREATE TABLE "))) {
+    LOG_WARN("failed to append", K(ret));
+  } else if (OB_FAIL(append_stat_table_name(param.db_name_, param.tab_name_, raw_sql))) {
+    LOG_WARN("failed to append table name", K(ret));
   } else if (OB_FAIL(raw_sql.append(CREATE_MYSQL_STAT_TABLE))) {
     LOG_WARN("failed to append format", K(ret));
   } else if (param.tab_group_.empty() && OB_FAIL(raw_sql.append(";"))) {
     LOG_WARN("failed to append format", K(ret));
   } else if (!param.tab_group_.empty() &&
              OB_FAIL(raw_sql.append_fmt(" tablegroup = '%.*s';",
-                                        param.tab_group_.length(), param.tab_group_.ptr()))) {
+                                        tab_group.length(), tab_group.ptr()))) {
     LOG_WARN("failed to append format", K(ret));
   } else if (OB_FAIL(do_execute_sql(ctx, param.tenant_id_, raw_sql))) {
     LOG_WARN("failed to do execute sql", K(ret));
@@ -139,16 +186,14 @@ int ObDbmsStatsExportImport::drop_stat_table(ObExecContext &ctx, const ObTableSt
   int ret = OB_SUCCESS;
   ObSqlString select_raw_sql;
   ObSqlString drop_raw_sql;
-  const char* check_table_str = lib::is_oracle_mode() ? "from \"%.*s\".\"%.*s\" where 0 = 1;" :
-                                                          "from `%.*s`.`%.*s` where 0 = 1;";
-  const char* drop_table_str = lib::is_oracle_mode() ? "DROP TABLE \"%.*s\".\"%.*s\"" :
-                                                         "DROP TABLE `%.*s`.`%.*s`";
   if (OB_FAIL(select_raw_sql.append(CHECK_STAT_SELECT_LIST))) {
     LOG_WARN("failed to append", K(ret));
-  } else if (OB_FAIL(select_raw_sql.append_fmt(check_table_str,
-                                               param.db_name_.length(), param.db_name_.ptr(),
-                                               param.tab_name_.length(), param.tab_name_.ptr()))) {
-    LOG_WARN("failed to append format", K(ret));
+  } else if (OB_FAIL(select_raw_sql.append("from "))) {
+    LOG_WARN("failed to append", K(ret));
+  } else if (OB_FAIL(append_stat_table_name(param.db_name_, param.tab_name_, select_raw_sql))) {
+    LOG_WARN("failed to append table name", K(ret));
+  } else if (OB_FAIL(select_raw_sql.append(" where 0 = 1;"))) {
+    LOG_WARN("failed to append", K(ret));
   } else if (OB_FAIL(do_execute_sql(ctx, param.tenant_id_, select_raw_sql))) {
     if (ret == OB_ERR_BAD_FIELD_ERROR) {
       ret = OB_ERR_DBMS_STATS_PL;
@@ -157,10 +202,10 @@ int ObDbmsStatsExportImport::drop_stat_table(ObExecContext &ctx, const ObTableSt
     } else {
       LOG_WARN("failed to do execute sql", K(ret));
     }
-  } else if (OB_FAIL(drop_raw_sql.append_fmt(drop_table_str,
-                                             param.db_name_.length(), param.db_name_.ptr(),
-                                             param.tab_name_.length(), param.tab_name_.ptr()))) {
-    LOG_WARN("failed to append format", K(ret));
+  } else if (OB_FAIL(drop_raw_sql.append("DROP TABLE "))) {
+    LOG_WARN("failed to append", K(ret));
+  } else if (OB_FAIL(append_stat_table_name(param.db_name_, param.tab_name_, drop_raw_sql))) {
+    LOG_WARN("failed to append table name", K(ret));
   } else if (OB_FAIL(do_execute_sql(ctx, param.tenant_id_, drop_raw_sql))) {
     LOG_WARN("failed to do execute sql", K(ret));
   } else {/*do nothing*/}
@@ -177,6 +222,11 @@ int ObDbmsStatsExportImport::export_table_stats(ObExecContext &ctx,
   ObSqlString part_str;
   ObSqlString subpart_str;
   ObSqlString table_name_str;
+  ObArenaAllocator allocator("StatExpImp");
+  ObString db_name;
+  ObString tab_name;
+  ObString part_name;
+  ObString index_name;
   const uint64_t tenant_id = param.tenant_id_;
   const uint64_t exec_tenant_id = ObSchemaUtils::get_exec_tenant_id(tenant_id);
   uint64_t valid_tab_id = lib::is_oracle_mode() ? param.table_id_ :
@@ -185,10 +235,15 @@ int ObDbmsStatsExportImport::export_table_stats(ObExecContext &ctx,
                                                           : "oceanbase.__all_table_stat";
   const char *null_str = "NULL";
   int32_t null_str_len = static_cast<int32_t>(strlen(null_str));
-  if (OB_FAIL(table_name_str.append_fmt(lib::is_oracle_mode() ? "\"%.*s\".\"%.*s\"" :
-                                                                  "`%.*s`.`%.*s`",
-                                        param.stat_own_.length(), param.stat_own_.ptr(),
-                                        param.stat_tab_.length(), param.stat_tab_.ptr()))) {
+  if (OB_FAIL(escape_stat_literal(allocator, param.db_name_, db_name))) {
+    LOG_WARN("failed to escape string", K(ret));
+  } else if (OB_FAIL(escape_stat_literal(allocator, param.tab_name_, tab_name))) {
+    LOG_WARN("failed to escape string", K(ret));
+  } else if (OB_FAIL(escape_stat_literal(allocator, param.part_name_, part_name))) {
+    LOG_WARN("failed to escape string", K(ret));
+  } else if (OB_FAIL(escape_stat_literal(allocator, data_name, index_name))) {
+    LOG_WARN("failed to escape string", K(ret));
+  } else if (OB_FAIL(append_stat_table_name(param.stat_own_, param.stat_tab_, table_name_str))) {
     LOG_WARN("fail to append SQL stmt string.", K(table_name_str), K(ret));
   } else if (OB_FAIL(raw_sql.append_fmt(INSERT_STAT_TABLE,
                                         table_name_str.string().length(),
@@ -198,20 +253,20 @@ int ObDbmsStatsExportImport::export_table_stats(ObExecContext &ctx,
     LOG_WARN("failed to gen part and subpart sel str", K(ret), K(part_str), K(subpart_str));
   } else if (OB_FAIL(raw_sql.append_fmt(FETCH_TABLE_STAT,
                                         param.is_index_stat_ ? 'I' : 'T',
-                                        param.tab_name_.length(), param.tab_name_.ptr(),
+                                        tab_name.length(), tab_name.ptr(),
                                         part_str.string().length(), part_str.string().ptr(),
                                         subpart_str.string().length(), subpart_str.string().ptr(),
-                                        param.is_index_stat_ ? data_name.length() : null_str_len,
-                                        param.is_index_stat_ ? data_name.ptr() : null_str,
-                                        param.db_name_.length(), param.db_name_.ptr(),
+                                        param.is_index_stat_ ? index_name.length() : null_str_len,
+                                        param.is_index_stat_ ? index_name.ptr() : null_str,
+                                        db_name.length(), db_name.ptr(),
                                         from_table_name,
                                         valid_tab_id))) {
     LOG_WARN("fail to append SQL stmt string.", K(raw_sql), K(ret));
   } else if (OB_FAIL(delete_stat_sql.append_fmt(DELETE_STAT_TABLE,
                                                 table_name_str.string().length(),
                                                 table_name_str.string().ptr(),
-                                                param.db_name_.length(), param.db_name_.ptr(),
-                                                param.tab_name_.length(), param.tab_name_.ptr()))) {
+                                                db_name.length(), db_name.ptr(),
+                                                tab_name.length(), tab_name.ptr()))) {
     LOG_WARN("fail to append SQL stmt string.", K(delete_stat_sql), K(ret));
   } else if (!param.part_name_.empty()) {
     ObSEArray<int64_t, 4> partition_ids;
@@ -222,8 +277,8 @@ int ObDbmsStatsExportImport::export_table_stats(ObExecContext &ctx,
         LOG_WARN("get unexpected error", K(ret), K(param.part_infos_.count()),
                                          K(param.subpart_infos_.count()));
       } else if (OB_FAIL(delete_stat_sql.append_fmt(" and c3 = '%.*s' and type = '%c';",
-                                                    param.part_name_.length(),
-                                                    param.part_name_.ptr(),
+                                                    part_name.length(),
+                                                    part_name.ptr(),
                                                     param.is_index_stat_ ? 'I' : 'T'))) {
         LOG_WARN("fail to append SQL stmt string.", K(delete_stat_sql), K(ret));
       } else if (OB_FAIL(partition_ids.push_back(param.subpart_infos_.at(0).part_id_))) {
@@ -234,8 +289,8 @@ int ObDbmsStatsExportImport::export_table_stats(ObExecContext &ctx,
         ret = OB_ERR_UNEXPECTED;
         LOG_WARN("get unexpected error", K(ret), K(param.part_infos_.count()));
       } else if (OB_FAIL(delete_stat_sql.append_fmt(" and c2 = '%.*s' and type = '%c';",
-                                                    param.part_name_.length(),
-                                                    param.part_name_.ptr(),
+                                                    part_name.length(),
+                                                    part_name.ptr(),
                                                     param.is_index_stat_ ? 'I' : 'T'))) {
         LOG_WARN("fail to append SQL stmt string.", K(delete_stat_sql), K(ret));
       } else if (OB_FAIL(partition_ids.push_back(param.part_infos_.at(0).part_id_))) {
@@ -280,6 +335,11 @@ int ObDbmsStatsExportImport::export_column_stats(ObExecContext &ctx, const ObTab
   ObSqlString subpart_str;
   ObSqlString col_str;
   ObSqlString table_name_str;
+  ObArenaAllocator allocator("StatExpImp");
+  ObString db_name;
+  ObString tab_name;
+  ObString part_name;
+  ObString column_name;
   const uint64_t tenant_id = param.tenant_id_;
   const uint64_t exec_tenant_id = ObSchemaUtils::get_exec_tenant_id(tenant_id);
   uint64_t valid_tab_id = lib::is_oracle_mode() ? param.table_id_ :
@@ -288,7 +348,13 @@ int ObDbmsStatsExportImport::export_column_stats(ObExecContext &ctx, const ObTab
                                                          "oceanbase.__all_column_stat";
   const char *hist_stat_table = lib::is_oracle_mode() ? "sys.ALL_VIRTUAL_HISTOGRAM_STAT_REAL_AGENT" :
                                                           "oceanbase.__all_histogram_stat";
-  if (!param.part_name_.empty()) {//specify part name
+  if (OB_FAIL(escape_stat_literal(allocator, param.db_name_, db_name))) {
+    LOG_WARN("failed to escape string", K(ret));
+  } else if (OB_FAIL(escape_stat_literal(allocator, param.tab_name_, tab_name))) {
+    LOG_WARN("failed to escape string", K(ret));
+  } else if (OB_FAIL(escape_stat_literal(allocator, param.part_name_, part_name))) {
+    LOG_WARN("failed to escape string", K(ret));
+  } else if (!param.part_name_.empty()) {//specify part name
     ObSEArray<int64_t, 4> partition_ids;
     ObSqlString partition_list;
     if (param.is_subpart_name_) {
@@ -297,8 +363,8 @@ int ObDbmsStatsExportImport::export_column_stats(ObExecContext &ctx, const ObTab
         LOG_WARN("get unexpected error", K(ret), K(param.part_infos_.count()),
                                          K(param.subpart_infos_.count()));
       } else if (OB_FAIL(delete_where_str.append_fmt(" and c3 = '%.*s'",
-                                                     param.part_name_.length(),
-                                                     param.part_name_.ptr()))) {
+                                                     part_name.length(),
+                                                     part_name.ptr()))) {
         LOG_WARN("fail to append SQL stmt string.", K(delete_stat_sql), K(ret));
       } else if (OB_FAIL(partition_ids.push_back(param.subpart_infos_.at(0).part_id_))) {
         LOG_WARN("failed to push back", K(ret));
@@ -308,8 +374,8 @@ int ObDbmsStatsExportImport::export_column_stats(ObExecContext &ctx, const ObTab
         ret = OB_ERR_UNEXPECTED;
         LOG_WARN("get unexpected error", K(ret), K(param.part_infos_.count()));
       } else if (OB_FAIL(delete_where_str.append_fmt(" and c2 = '%.*s'",
-                                                     param.part_name_.length(),
-                                                     param.part_name_.ptr()))) {
+                                                     part_name.length(),
+                                                     part_name.ptr()))) {
         LOG_WARN("fail to append SQL stmt string.", K(delete_stat_sql), K(ret));
       } else if (OB_FAIL(partition_ids.push_back(param.part_infos_.at(0).part_id_))) {
         LOG_WARN("failed to push back", K(ret));
@@ -333,17 +399,16 @@ int ObDbmsStatsExportImport::export_column_stats(ObExecContext &ctx, const ObTab
     if (OB_FAIL(where_str.append_fmt(" and stat.COLUMN_ID = %lu",
                                      param.column_params_.at(0).column_id_))) {
       LOG_WARN("fail to append SQL stmt string.", K(where_str), K(ret));
+    } else if (OB_FAIL(escape_stat_literal(allocator, param.column_params_.at(0).column_name_, column_name))) {
+      LOG_WARN("failed to escape string", K(ret));
     } else if (OB_FAIL(delete_where_str.append_fmt(" and c4 = '%.*s'",
-                                                  param.column_params_.at(0).column_name_.length(),
-                                                  param.column_params_.at(0).column_name_.ptr()))) {
+                                                  column_name.length(),
+                                                  column_name.ptr()))) {
       LOG_WARN("fail to append SQL stmt string.", K(delete_stat_sql), K(ret));
     } else {/*do nothing*/}
   }
   if (OB_SUCC(ret)) {
-    if (OB_FAIL(table_name_str.append_fmt(lib::is_oracle_mode() ? "\"%.*s\".\"%.*s\"" :
-                                                                  "`%.*s`.`%.*s`",
-                                          param.stat_own_.length(), param.stat_own_.ptr(),
-                                          param.stat_tab_.length(), param.stat_tab_.ptr()))) {
+    if (OB_FAIL(append_stat_table_name(param.stat_own_, param.stat_tab_, table_name_str))) {
       LOG_WARN("fail to append SQL stmt string.", K(table_name_str), K(ret));
     } else if (OB_FAIL(raw_sql.append_fmt(INSERT_STAT_TABLE,
                                           table_name_str.string().length(),
@@ -354,11 +419,11 @@ int ObDbmsStatsExportImport::export_column_stats(ObExecContext &ctx, const ObTab
     } else if (OB_FAIL(gen_col_sel_str(param, col_str))) {
       LOG_WARN("failed to gen part and subpart sel str", K(ret), K(col_str));
     } else if (OB_FAIL(raw_sql.append_fmt(FETCH_COLUMN_STAT,
-                                          param.tab_name_.length(), param.tab_name_.ptr(),
+                                          tab_name.length(), tab_name.ptr(),
                                           part_str.string().length(), part_str.string().ptr(),
                                           subpart_str.string().length(), subpart_str.string().ptr(),
                                           col_str.string().length(), col_str.string().ptr(),
-                                          param.db_name_.length(), param.db_name_.ptr(),
+                                          db_name.length(), db_name.ptr(),
                                           col_stat_table,
                                           hist_stat_table,
                                           valid_tab_id))) {
@@ -366,8 +431,8 @@ int ObDbmsStatsExportImport::export_column_stats(ObExecContext &ctx, const ObTab
     } else if (OB_FAIL(delete_stat_sql.append_fmt(DELETE_STAT_TABLE,
                                                   table_name_str.string().length(),
                                                   table_name_str.string().ptr(),
-                                                  param.db_name_.length(), param.db_name_.ptr(),
-                                                  param.tab_name_.length(), param.tab_name_.ptr()))) {
+                                                  db_name.length(), db_name.ptr(),
+                                                  tab_name.length(), tab_name.ptr()))) {
       LOG_WARN("fail to append SQL stmt string.", K(delete_stat_sql), K(ret));
     } else if (OB_FAIL(raw_sql.append(where_str.string()))) {
       LOG_WARN("fail to append SQL stmt string.", K(raw_sql), K(ret));
@@ -391,19 +456,23 @@ int ObDbmsStatsExportImport::import_table_stats(ObExecContext &ctx, const ObTabl
   ObSqlString partition_list;
   ObSqlString column_list;
   ObSqlString table_name_str;
+  ObArenaAllocator allocator("StatExpImp");
+  ObString db_name;
+  ObString tab_name;
   const char *histflag = lib::is_oracle_mode() ? "bitand(flags, 29700) histflg" :
                                                    "cast(flags&29700 as decimal) histflg";
-  if (OB_FAIL(table_name_str.append_fmt(lib::is_oracle_mode() ? "\"%.*s\".\"%.*s\"" :
-                                                                  "`%.*s`.`%.*s`",
-                                          param.stat_own_.length(), param.stat_own_.ptr(),
-                                          param.stat_tab_.length(), param.stat_tab_.ptr()))) {
+  if (OB_FAIL(escape_stat_literal(allocator, param.db_name_, db_name))) {
+    LOG_WARN("failed to escape string", K(ret));
+  } else if (OB_FAIL(escape_stat_literal(allocator, param.tab_name_, tab_name))) {
+    LOG_WARN("failed to escape string", K(ret));
+  } else if (OB_FAIL(append_stat_table_name(param.stat_own_, param.stat_tab_, table_name_str))) {
       LOG_WARN("fail to append SQL stmt string.", K(table_name_str), K(ret));
   } else if (OB_FAIL(raw_sql.append_fmt(FETCH_STAT_FROM_STAT_TABLE,
                                         histflag,
                                         table_name_str.string().length(),
                                         table_name_str.string().ptr(),
-                                        param.db_name_.length(), param.db_name_.ptr(),
-                                        param.tab_name_.length(), param.tab_name_.ptr()))) {
+                                        db_name.length(), db_name.ptr(),
+                                        tab_name.length(), tab_name.ptr()))) {
     LOG_WARN("fail to append SQL stmt string.", K(raw_sql), K(ret));
   } else if (!param.cascade_ && OB_FAIL(raw_sql.append_fmt(" and type = '%c'",
                                                            param.is_index_stat_ ? 'I' : 'T'))) {
@@ -435,19 +504,23 @@ int ObDbmsStatsExportImport::import_column_stats(ObExecContext &ctx, const ObTab
   ObSqlString partition_list;
   ObSqlString column_list;
   ObSqlString table_name_str;
+  ObArenaAllocator allocator("StatExpImp");
+  ObString db_name;
+  ObString tab_name;
   const char *histflag = lib::is_oracle_mode() ? "bitand(flags, 29700) histflg" :
                                                    "cast(flags&29700 as decimal) histflg";
-  if (OB_FAIL(table_name_str.append_fmt(lib::is_oracle_mode() ? "\"%.*s\".\"%.*s\"" :
-                                                                  "`%.*s`.`%.*s`",
-                                          param.stat_own_.length(), param.stat_own_.ptr(),
-                                          param.stat_tab_.length(), param.stat_tab_.ptr()))) {
+  if (OB_FAIL(escape_stat_literal(allocator, param.db_name_, db_name))) {
+    LOG_WARN("failed to escape string", K(ret));
+  } else if (OB_FAIL(escape_stat_literal(allocator, param.tab_name_, tab_name))) {
+    LOG_WARN("failed to escape string", K(ret));
+  } else if (OB_FAIL(append_stat_table_name(param.stat_own_, param.stat_tab_, table_name_str))) {
       LOG_WARN("fail to append SQL stmt string.", K(table_name_str), K(ret));
   } else if (OB_FAIL(raw_sql.append_fmt(FETCH_STAT_FROM_STAT_TABLE,
                                         histflag,
                                         table_name_str.string().length(),
                                         table_name_str.string().ptr(),
-                                        param.db_name_.length(), param.db_name_.ptr(),
-                                        param.tab_name_.length(), param.tab_name_.ptr()))) {
+                                        db_name.length(), db_name.ptr(),
+                                        tab_name.length(), tab_name.ptr()))) {
     LOG_WARN("fail to append SQL stmt string.", K(raw_sql), K(ret));
   } else if (OB_FAIL(raw_sql.append(" and type = 'C'"))) {
     LOG_WARN("fail to append SQL stmt string.", K(raw_sql), K(ret));
@@ -1367,6 +1440,7 @@ int ObDbmsStatsExportImport::gen_part_and_subpart_sel_str(const ObTableStatParam
                                                           ObSqlString &subpart_str)
 {
   int ret = OB_SUCCESS;
+  ObArenaAllocator allocator("StatExpImp");
   if (param.part_level_ == share::schema::ObPartitionLevel::PARTITION_LEVEL_ZERO) {
     if (OB_FAIL(part_str.append("NULL"))) {
       LOG_WARN("fail to append SQL stmt string.", K(part_str), K(ret));
@@ -1380,9 +1454,12 @@ int ObDbmsStatsExportImport::gen_part_and_subpart_sel_str(const ObTableStatParam
     LOG_WARN("fail to append SQL stmt string.", K(part_str), K(ret));
   } else {
     for (int64_t i = 0; OB_SUCC(ret) && i < param.part_infos_.count(); ++i) {
-      if (OB_FAIL(part_str.append_fmt(" WHEN %ld THEN '%.*s'", param.part_infos_.at(i).part_id_,
-                                                       param.part_infos_.at(i).part_name_.length(),
-                                                       param.part_infos_.at(i).part_name_.ptr()))) {
+      ObString escaped_name;
+      if (OB_FAIL(escape_stat_literal(allocator, param.part_infos_.at(i).part_name_, escaped_name))) {
+        LOG_WARN("failed to escape string", K(ret));
+      } else if (OB_FAIL(part_str.append_fmt(" WHEN %ld THEN '%.*s'", param.part_infos_.at(i).part_id_,
+                                                       escaped_name.length(),
+                                                       escaped_name.ptr()))) {
         LOG_WARN("fail to append SQL stmt string.", K(part_str), K(ret));
       } else {/*do nothing*/}
     }
@@ -1401,10 +1478,13 @@ int ObDbmsStatsExportImport::gen_part_and_subpart_sel_str(const ObTableStatParam
           LOG_WARN("failed to generate first part id to idx map", K(ret));
         }
         for (int64_t i = 0; OB_SUCC(ret) && i < param.subpart_infos_.count(); ++i) {
-          if (OB_FAIL(subpart_str.append_fmt(" WHEN %ld THEN '%.*s'",
+          ObString escaped_name;
+          if (OB_FAIL(escape_stat_literal(allocator, param.subpart_infos_.at(i).part_name_, escaped_name))) {
+            LOG_WARN("failed to escape string", K(ret));
+          } else if (OB_FAIL(subpart_str.append_fmt(" WHEN %ld THEN '%.*s'",
                                               param.subpart_infos_.at(i).part_id_,
-                                              param.subpart_infos_.at(i).part_name_.length(),
-                                              param.subpart_infos_.at(i).part_name_.ptr()))) {
+                                              escaped_name.length(),
+                                              escaped_name.ptr()))) {
             LOG_WARN("fail to append SQL stmt string.", K(subpart_str), K(ret));
           } else {
             ObString part_name;
@@ -1425,10 +1505,13 @@ int ObDbmsStatsExportImport::gen_part_and_subpart_sel_str(const ObTableStatParam
               ret = tmp_ret;
               LOG_WARN("failed to get part idx", K(ret), K(cur_part_id));
             }
-            if (FAILEDx(part_str.append_fmt(" WHEN %ld THEN '%.*s'",
+            ObString escaped_part_name;
+            if (FAILEDx(escape_stat_literal(allocator, part_name, escaped_part_name))) {
+              LOG_WARN("failed to escape string", K(ret));
+            } else if (OB_FAIL(part_str.append_fmt(" WHEN %ld THEN '%.*s'",
                                             param.subpart_infos_.at(i).part_id_,
-                                            part_name.length(),
-                                            part_name.ptr()))) {
+                                            escaped_part_name.length(),
+                                            escaped_part_name.ptr()))) {
               LOG_WARN("fail to append SQL stmt string.", K(part_str), K(ret));
             }
           }
@@ -1454,6 +1537,7 @@ int ObDbmsStatsExportImport::gen_col_sel_str(const ObTableStatParam &param,
 {
   int ret = OB_SUCCESS;
   ObSqlString col_sql_str;
+  ObArenaAllocator allocator("StatExpImp");
   char *buf_col = NULL;
   int64_t buf_col_len = 0;
   if (OB_UNLIKELY(param.column_params_.empty())) {
@@ -1463,10 +1547,13 @@ int ObDbmsStatsExportImport::gen_col_sel_str(const ObTableStatParam &param,
     LOG_WARN("fail to append SQL stmt string.", K(col_str), K(ret));
   } else {
     for (int64_t i = 0; OB_SUCC(ret) && i < param.column_params_.count(); ++i) {
-      if (OB_FAIL(col_str.append_fmt(" WHEN %lu THEN '%.*s'",
+      ObString column_name;
+      if (OB_FAIL(escape_stat_literal(allocator, param.column_params_.at(i).column_name_, column_name))) {
+        LOG_WARN("failed to escape string", K(ret));
+      } else if (OB_FAIL(col_str.append_fmt(" WHEN %lu THEN '%.*s'",
                                      param.column_params_.at(i).column_id_,
-                                     param.column_params_.at(i).column_name_.length(),
-                                     param.column_params_.at(i).column_name_.ptr()))) {
+                                     column_name.length(),
+                                     column_name.ptr()))) {
         LOG_WARN("fail to append SQL stmt string.", K(col_str), K(ret));
       } else {/*do nothing*/}
     }
@@ -1540,6 +1627,7 @@ int ObDbmsStatsExportImport::gen_import_partition_list(const ObTableStatParam &p
 {
   int ret = OB_SUCCESS;
   bool need_or = false;
+  ObArenaAllocator allocator("StatExpImp");
   if (param.global_stat_param_.need_modify_) {
     if (OB_FAIL(partition_list.append("c2 is NULL"))) {
       LOG_WARN("failed to append", K(ret), K(partition_list));
@@ -1555,10 +1643,13 @@ int ObDbmsStatsExportImport::gen_import_partition_list(const ObTableStatParam &p
     for (int64_t i = 0; OB_SUCC(ret) && i < param.part_infos_.count(); ++i) {
       const char *prefix = (i == 0 ? "(c3 is NULL and c2 in (" : " ");
       const char *suffix = (i == param.part_infos_.count() - 1 ? "))" : ",");
-      if (OB_FAIL(partition_list.append_fmt("%s'%.*s'%s",
+      ObString part_name;
+      if (OB_FAIL(escape_stat_literal(allocator, param.part_infos_.at(i).part_name_, part_name))) {
+        LOG_WARN("failed to escape string", K(ret));
+      } else if (OB_FAIL(partition_list.append_fmt("%s'%.*s'%s",
                                             prefix,
-                                            param.part_infos_.at(i).part_name_.length(),
-                                            param.part_infos_.at(i).part_name_.ptr(),
+                                            part_name.length(),
+                                            part_name.ptr(),
                                             suffix))) {
         LOG_WARN("failed to append sql", K(ret), K(partition_list));
       } else {
@@ -1574,10 +1665,13 @@ int ObDbmsStatsExportImport::gen_import_partition_list(const ObTableStatParam &p
     for (int64_t i = 0; OB_SUCC(ret) && i < param.subpart_infos_.count(); ++i) {
       const char *prefix = (i == 0 ? "c3 in (" : " ");
       char suffix = (i == param.subpart_infos_.count() - 1 ? ')' : ',');
-      if (OB_FAIL(partition_list.append_fmt("%s'%.*s'%c",
+      ObString part_name;
+      if (OB_FAIL(escape_stat_literal(allocator, param.subpart_infos_.at(i).part_name_, part_name))) {
+        LOG_WARN("failed to escape string", K(ret));
+      } else if (OB_FAIL(partition_list.append_fmt("%s'%.*s'%c",
                                             prefix,
-                                            param.subpart_infos_.at(i).part_name_.length(),
-                                            param.subpart_infos_.at(i).part_name_.ptr(),
+                                            part_name.length(),
+                                            part_name.ptr(),
                                             suffix))) {
         LOG_WARN("failed to append sql", K(ret), K(partition_list));
       } else {/*do nothing*/}
@@ -1590,6 +1684,7 @@ int ObDbmsStatsExportImport::gen_import_column_list(const ObIArray<ObColumnStatP
                                                     ObSqlString &column_list)
 {
   int ret = OB_SUCCESS;
+  ObArenaAllocator allocator("StatExpImp");
   if (OB_UNLIKELY(column_param.empty())) {
     ret = OB_ERR_UNEXPECTED;
     LOG_WARN("get unexpected error", K(column_param));
@@ -1597,10 +1692,13 @@ int ObDbmsStatsExportImport::gen_import_column_list(const ObIArray<ObColumnStatP
     for (int64_t i = 0; OB_SUCC(ret) && i < column_param.count(); ++i) {
       const char *prefix = (i == 0 ? " (" : " ");
       char suffix = (i == column_param.count() - 1 ? ')' : ',');
-      if (OB_FAIL(column_list.append_fmt("%s'%.*s'%c",
+      ObString column_name;
+      if (OB_FAIL(escape_stat_literal(allocator, column_param.at(i).column_name_, column_name))) {
+        LOG_WARN("failed to escape string", K(ret));
+      } else if (OB_FAIL(column_list.append_fmt("%s'%.*s'%c",
                                             prefix,
-                                            column_param.at(i).column_name_.length(),
-                                            column_param.at(i).column_name_.ptr(),
+                                            column_name.length(),
+                                            column_name.ptr(),
                                             suffix))) {
         LOG_WARN("failed to append sql", K(ret), K(column_list));
       } else {/*do nothing*/}
