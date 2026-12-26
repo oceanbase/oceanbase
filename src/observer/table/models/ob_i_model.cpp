@@ -213,6 +213,9 @@ int ObIModel::init_tablet_id_ops_map(ObTableExecCtx &ctx,
               K(only_one_ls), K(first_ls_id), K(is_same_ls), K(curr_ls_id), K(tablet_ids));
           }
         }
+      } else if (OB_UNLIKELY(op->get_entities().empty())) {
+        ret = OB_INVALID_ARGUMENT;
+        LOG_WARN("entity is empty", K(ret), K(i), KPC(op));
       } else {
         const ObITableEntity &entity = op->get_entities().at(0);
         if (OB_FAIL(calculator.calc(table_id, entity, tablet_id))) {

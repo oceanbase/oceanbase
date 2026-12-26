@@ -97,7 +97,8 @@ int ObTableGroupCommitEndTransCb::response()
   } else if (OB_FAIL(ObTableGroupExecuteService::response(group_,
                                                           *group_factory_,
                                                           *op_factory_))) {
-    LOG_WARN("fail to response", K(ret), K(group_));
+    // group_ has been freed in response, can not be accessed any more
+    LOG_WARN("fail to response", K(ret));
   }
 
   return ret;
@@ -113,7 +114,8 @@ int ObTableGroupCommitEndTransCb::response_failed_results(int ret_code)
                                                                          group_,
                                                                          *group_factory_,
                                                                          *op_factory_))) {
-    LOG_WARN("fail to response", K(ret), K_(group));
+    // group_ may have been freed in response_failed_results, can not be accessed any more
+    LOG_WARN("fail to response", K(ret), K(ret_code));
   }
 
   return ret;

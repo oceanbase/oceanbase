@@ -1643,15 +1643,17 @@ int ObTableExprCgService::refresh_rowkey_exprs_frame(ObTableCtx &ctx,
           }
         } else {
           int64_t pos = rowkey_position - 1 - skip_pos;
-          ObObj tmp_obj = rowkey.get_obj_ptr()[pos];
-          if (pos >= entity_rowkey_cnt) {
+          if (OB_UNLIKELY(pos < 0 || pos >= entity_rowkey_cnt)) {
             ret = OB_INDEX_OUT_OF_RANGE;
             LOG_WARN("idx out of range", K(ret), K(i), K(entity_rowkey_cnt), K(rowkey_position), K(skip_pos));
           } else if (OB_ISNULL(expr)) {
             ret = OB_ERR_UNDEFINED;
             LOG_WARN("expr is null", K(ret));
-          } else if (OB_FAIL(write_datum(ctx, ctx.get_allocator(), *col_info, *expr, eval_ctx, tmp_obj))) {
-            LOG_WARN("fail to write datum", K(ret), K(rowkey_position), K(tmp_obj), K(*expr), K(pos));
+          } else {
+            ObObj tmp_obj = rowkey.get_obj_ptr()[pos];
+            if (OB_FAIL(write_datum(ctx, ctx.get_allocator(), *col_info, *expr, eval_ctx, tmp_obj))) {
+              LOG_WARN("fail to write datum", K(ret), K(rowkey_position), K(tmp_obj), K(*expr), K(pos));
+            }
           }
         }
       }

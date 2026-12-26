@@ -84,6 +84,26 @@ TEST_F(TestRedisParser, test_decode_err) {
   ASSERT_EQ(OB_KV_REDIS_PARSE_ERROR, ObRedisParser::decode(redis_msg, method, args));
 }
 
+TEST_F(TestRedisParser, test_decode_truncated) {
+  char cmd_name_buf_[64] = {};
+  ObString method;
+  method.assign_buffer(cmd_name_buf_, sizeof(cmd_name_buf_));
+  ObArray<ObString> args;
+  // the last bulk string is not followed by CRLF
+  ObString msg = "*2\r\n$3\r\nGET\r\n$6\r\nfoobar";
+  ASSERT_EQ(OB_KV_REDIS_PARSE_ERROR, ObRedisParser::decode(msg, method, args));
+  args.reset();
+  msg = "*3\r\n$3\r\nGET\r\n$6\r\nfoobar";
+  ASSERT_EQ(OB_KV_REDIS_PARSE_ERROR, ObRedisParser::decode(msg, method, args));
+  args.reset();
+  msg = "*3\r\n$3\r\nGET\r\n$0\r\n";
+  ASSERT_EQ(OB_KV_REDIS_PARSE_ERROR, ObRedisParser::decode(msg, method, args));
+  args.reset();
+  // bulk length is larger than the message
+  msg = "*2\r\n$3\r\nGET\r\n$2147483647\r\nfoobar\r\n";
+  ASSERT_EQ(OB_KV_REDIS_PARSE_ERROR, ObRedisParser::decode(msg, method, args));
+}
+
 TEST_F(TestRedisParser, test_encode_simple_string)
 {
   ObArenaAllocator allocator(ObModIds::TEST);

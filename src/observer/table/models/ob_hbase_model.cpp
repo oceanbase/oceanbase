@@ -451,13 +451,18 @@ int ObHBaseModel::check_is_same_part_key(ObTableExecCtx &ctx,
     const int64_t op_count = tablet_op.count();
     bool is_same_part_key = true;
     ObITableEntity *first_entity = nullptr;
-    for (int64_t i = 0; i < op_count && is_same_part_key; i++) {
+    for (int64_t i = 0; OB_SUCC(ret) && i < op_count && is_same_part_key; i++) {
       ObTableSingleOp &op = tablet_op.at(i);
-      ObITableEntity &entity = op.get_entities().at(0);
-      if (i == 0) {
-        first_entity = &entity;
+      if (OB_UNLIKELY(op.get_entities().empty())) {
+        ret = OB_INVALID_ARGUMENT;
+        LOG_WARN("entity is empty", K(ret), K(i), K(op));
       } else {
-        is_same_part_key = compare_part_key(*first_entity, entity, is_secondary_part);
+        ObITableEntity &entity = op.get_entities().at(0);
+        if (i == 0) {
+          first_entity = &entity;
+        } else {
+          is_same_part_key = compare_part_key(*first_entity, entity, is_secondary_part);
+        }
       }
     } // end for
     is_same = is_same_part_key;
@@ -852,6 +857,9 @@ int ObHBaseModel::process_ls_op_result(ObTableExecCtx &ctx, const ObTableLSOp &l
           single_res.set_errno(OB_SUCCESS);
           single_res.set_entity(entity);
           single_res.set_affected_rows(1);
+        } else if (OB_UNLIKELY(single_op.get_entities().empty())) {
+          ret = OB_INVALID_ARGUMENT;
+          LOG_WARN("entity is empty", K(ret), K(i), K(j), K(single_op));
         } else {
           const ObTableSingleOpEntity &req_entity = single_op.get_entities().at(0);
           ObTableSingleOpEntity *result_entity = static_cast<ObTableSingleOpEntity *>(single_res.get_entity());

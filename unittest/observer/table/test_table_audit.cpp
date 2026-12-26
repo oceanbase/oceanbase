@@ -814,6 +814,38 @@ TEST_F(TestTableAudit, ObTableAuditRedisOp)
   ASSERT_EQ(OB_BUF_NOT_ENOUGH, redis_op.generate_stmt(table_name, buf, 7, pos));
 }
 
+// 测试: strings that are not null-terminated
+TEST_F(TestTableAudit, non_terminated_string)
+{
+  const int64_t buf_len = 128;
+  char buf[buf_len] = {0};
+  int64_t pos = 0;
+  ObSEArray<ObTableOperation, 8> ops;
+  ObTableAuditMultiOp multi_op(ObTableOperationType::Type::INSERT, &ops);
+  ASSERT_EQ(OB_SUCCESS, multi_op.generate_stmt(ObString(4, "testxyz"), buf, buf_len, pos));
+  ASSERT_STREQ("multi insert test ", buf);
+  ASSERT_EQ(strlen(buf), pos);
+
+  ObSEArray<ObString, 1> columns;
+  ASSERT_EQ(OB_SUCCESS, columns.push_back(ObString::make_string("c1")));
+  ObObj cell;
+  ObNewRow row(&cell, 1);
+  int cmp_ret = -1;
+  ObTableComparator num_comparator(ObString::make_string("c1"), ObString(3, "1234"));
+  cell.set_int(123);
+  ASSERT_EQ(OB_SUCCESS, num_comparator.compare_to(columns, row, CompareOperator::EQUAL, cmp_ret));
+  ASSERT_EQ(0, cmp_ret);
+  cmp_ret = -1;
+  cell.set_uint64(123);
+  ASSERT_EQ(OB_SUCCESS, num_comparator.compare_to(columns, row, CompareOperator::EQUAL, cmp_ret));
+  ASSERT_EQ(0, cmp_ret);
+  cmp_ret = -1;
+  ObTableComparator str_comparator(ObString::make_string("c1"), ObString(3, "abcd"));
+  cell.set_varbinary(ObString::make_string("abc"));
+  ASSERT_EQ(OB_SUCCESS, str_comparator.compare_to(columns, row, CompareOperator::EQUAL, cmp_ret));
+  ASSERT_EQ(0, cmp_ret);
+}
+
 int main(int argc, char **argv)
 {
   OB_LOGGER.set_log_level("INFO");

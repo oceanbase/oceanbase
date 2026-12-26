@@ -885,6 +885,37 @@ TEST_F(TestRoaringBitmap, to_string_truncated_inputs_at_guard_page)
   }
 }
 
+TEST_F(TestRoaringBitmap, deserialize_truncated_inputs_at_guard_page)
+{
+  const std::string inputs[] = {
+      std::string("\x01", 1),
+      std::string("\x01\x01", 2), std::string("\x01\x02", 2),
+      std::string("\x01\x03", 2), std::string("\x01\x04", 2),
+      std::string("\x01\x03\x02", 3), std::string("\x01\x04\x02", 3)};
+  for (size_t i = 0; i < sizeof(inputs) / sizeof(inputs[0]); ++i) {
+    SCOPED_TRACE(i);
+    GuardedRbBuffer guarded;
+    ASSERT_TRUE(guarded.init(inputs[i])) << "guard page setup failed: " << strerror(errno);
+    ObArenaAllocator allocator(ObModIds::TEST);
+    ObRoaringBitmap rb(&allocator);
+    EXPECT_EQ(OB_INVALID_ARGUMENT, rb.deserialize(ObString(inputs[i].size(), guarded.data())));
+  }
+}
+
+TEST_F(TestRoaringBitmap, get_cardinality_truncated_set_at_guard_page)
+{
+  const std::string inputs[] = {std::string("\x01\x03", 2), std::string("\x01\x04", 2)};
+  for (size_t i = 0; i < sizeof(inputs) / sizeof(inputs[0]); ++i) {
+    SCOPED_TRACE(i);
+    GuardedRbBuffer guarded;
+    ASSERT_TRUE(guarded.init(inputs[i])) << "guard page setup failed: " << strerror(errno);
+    ObArenaAllocator allocator(ObModIds::TEST);
+    uint64_t cardinality = 0;
+    EXPECT_EQ(OB_INVALID_ARGUMENT,
+              ObRbUtils::get_cardinality(allocator, ObString(inputs[i].size(), guarded.data()), cardinality));
+  }
+}
+
 TEST_F(TestRoaringBitmap, to_string_invalid_bitmap_layouts)
 {
   for (bool is_64 : {false, true}) {

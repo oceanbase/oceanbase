@@ -842,7 +842,7 @@ int CommandOperator::get_subkey_from_entity(
     LOG_WARN("fail to get member from result enrity", K(ret), K(entity));
   } else if (OB_FAIL(rkey_obj.get_varbinary(encoded))) {
     LOG_WARN("fail to get db num", K(ret), K(rkey_obj));
-  } else if (ObRedisRKeyUtil::decode_subkey(encoded, tmp_subkey)) {
+  } else if (OB_FAIL(ObRedisRKeyUtil::decode_subkey(encoded, tmp_subkey))) {
     LOG_WARN("fail to decode subkey", K(ret), K(encoded));
   } else if (OB_FAIL(ob_write_string(allocator, tmp_subkey, subkey))) {
     LOG_WARN("fail to write string", K(ret), K(tmp_subkey));
