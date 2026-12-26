@@ -118,7 +118,7 @@ int ObExprRegexpReplace::calc_result_typeN(ObExprResType &type,
     if (OB_SUCC(ret)) {
       if (lib::is_oracle_mode()) {
         //deduce length
-        int64_t to_len = types[2].get_length();
+        int64_t to_len = param_num > 2 ? types[2].get_length() : 0;
         common::ObLength len = text.get_length();
         int64_t offset = len * to_len;
         len = static_cast<common::ObLength>(len + offset);
@@ -146,7 +146,7 @@ int ObExprRegexpReplace::calc_result_typeN(ObExprResType &type,
         }
         //建表列的最大长度
         type.set_length(max_allowed_packet);
-        if (OB_FAIL(ObExprRegexContext::check_binary_compatible(types, 3))) {
+        if (OB_FAIL(ObExprRegexContext::check_binary_compatible(types, param_num > 2 ? 3 : 2))) {
           LOG_WARN("types are not compatible with binary.", K(ret));
         } else if (OB_FAIL(extract_enum_set_collation_for_args(text, pattern, type_ctx, real_types))) {
           LOG_WARN("fail to extract enum set meta", K(ret));
