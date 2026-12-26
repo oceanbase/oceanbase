@@ -1139,6 +1139,12 @@ int ObBackupBlockFileReader::parse_block_headers_(ObBufferReader &buffer_reader,
 
     if (OB_FAIL(common_header_.check_valid())) {
       LOG_WARN("invalid common header", K(ret), K(common_header_));
+    } else if (OB_UNLIKELY(common_header_.data_length_ < 0
+        || common_header_.data_length_ > buf_len - pos
+        || common_header_.data_zlength_ < 0
+        || common_header_.data_zlength_ > buf_len - pos)) {
+      ret = OB_INVALID_DATA;
+      LOG_WARN("data length exceeds block", K(ret), K(buf_len), K(pos), K(common_header_));
     } else if (OB_FAIL(common_header_.check_data_checksum(
         buf + sizeof(ObBackupCommonHeader), common_header_.data_zlength_))) {
       LOG_WARN("data checksum mismatch", K(ret));
@@ -1685,6 +1691,10 @@ int ObBackupBlockFileReaderUtil::get_items_from_block(
 
       if (OB_FAIL(common_header.check_valid())) {
         LOG_WARN("invalid common header", KR(ret), K(common_header));
+      } else if (OB_UNLIKELY(common_header.data_zlength_ < 0
+          || common_header.data_zlength_ > buffer_reader.length() - pos)) {
+        ret = OB_INVALID_DATA;
+        LOG_WARN("data length exceeds block", KR(ret), K(buffer_reader.length()), K(pos), K(common_header));
       } else if (OB_FAIL(common_header.check_data_checksum(
           buffer_reader.data() + sizeof(ObBackupCommonHeader), common_header.data_zlength_))) {
         LOG_WARN("data checksum mismatch", KR(ret));

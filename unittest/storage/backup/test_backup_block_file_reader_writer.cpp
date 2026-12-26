@@ -872,6 +872,28 @@ TEST_F(TestBackupBlockFileReaderWriter, test_util_with_file_path_items)
   LOG_INFO("successfully got all file path items from blocks", K(total_item_count));
 }
 
+TEST_F(TestBackupBlockFileReaderWriter, test_parse_block_header_with_invalid_length)
+{
+  char buf[1024] = {0};
+  const int64_t max_data_len = sizeof(buf) - sizeof(ObBackupCommonHeader);
+  const int64_t invalid_len[] = {-1, max_data_len + 1, INT64_MAX};
+  for (int64_t i = 0; i < ARRAYSIZEOF(invalid_len); ++i) {
+    ObBackupCommonHeader common_header;
+    common_header.compressor_type_ = static_cast<uint16_t>(ObCompressorType::NONE_COMPRESSOR);
+    common_header.data_type_ = 0;
+    common_header.data_length_ = invalid_len[i];
+    common_header.data_zlength_ = invalid_len[i];
+    common_header.set_header_checksum();
+    MEMCPY(buf, &common_header, sizeof(common_header));
+
+    ObBackupBlockFileReader reader;
+    ObBufferReader buffer_reader;
+    buffer_reader.assign(buf, sizeof(buf));
+    int64_t data_type = 0;
+    ASSERT_EQ(OB_INVALID_DATA, reader.parse_block_headers_(buffer_reader, data_type));
+  }
+}
+
 }
 }
 
