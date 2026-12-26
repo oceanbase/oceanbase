@@ -106,7 +106,14 @@ public:
     if (pos + sizeof(*req) >= size_) {
     } else {
       req = (Req*)(buf_ + pos);
-      pos += sizeof(*req) + req->size_;
+      const int64_t remain_size = size_ - pos - static_cast<int64_t>(sizeof(*req));
+      if (OB_UNLIKELY(req->size_ < 0 || req->size_ > remain_size)) {
+        RPC_LOG_RET(WARN, common::OB_INVALID_DATA, "invalid req size in batch packet",
+            "req_size", req->size_, K(remain_size), K(pos), K_(size));
+        req = NULL;
+      } else {
+        pos += sizeof(*req) + req->size_;
+      }
     }
     return req;
   }
