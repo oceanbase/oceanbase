@@ -4426,7 +4426,7 @@ int ObRpcChangeExternalStorageDestP::process()
     ret = OB_ERR_UNEXPECTED;
     COMMON_LOG(WARN, "ob_service is null", KR(ret));
   } else if (OB_FAIL(gctx_.ob_service_->change_external_storage_dest(arg_))) {
-    COMMON_LOG(WARN, "failed to change external storage dest", KR(ret), K(arg_));
+    COMMON_LOG(WARN, "failed to change external storage dest", KR(ret));
   }
   return ret;
 }
