@@ -503,6 +503,8 @@ int ObExprPrivSTAsMVTGeom::eval_priv_st_asmvtgeom(const ObExpr &expr, ObEvalCtx 
                  is_null_res,
                  res_geo))) {
     LOG_WARN("fail to clip geometry", K(ret));
+  } else if (is_null_res) {
+    // clipped geometry is empty, res_geo may be null
   } else if (OB_FAIL((ObGeoTypeUtil::simplify_multi_geo<ObCartesianGeometrycollection>(
               res_geo, temp_allocator)))) {
     LOG_WARN("fail to simplify multi geometry", K(ret));
