@@ -239,6 +239,7 @@ int LSFetchCtx::init_archive_source_(const ObBackupDest &archive_dest)
     if (OB_FAIL(ret) && OB_NOT_NULL(location_source)) {
       logservice::ObResSrcAlloctor::free(location_source);
       location_source = nullptr;
+      source_ = nullptr;
     }
   }
   return ret;
