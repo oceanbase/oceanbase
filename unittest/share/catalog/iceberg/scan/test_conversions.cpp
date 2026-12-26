@@ -55,6 +55,17 @@ TEST_F(TestIcebergConversions, test_bool_false)
   ASSERT_EQ(result_obj, obj);
 }
 
+TEST_F(TestIcebergConversions, test_bool_invalid_length)
+{
+  ObString binary;
+  schema::ObColumnSchemaV2 column_schema;
+  Schema::set_column_schema_type_by_type_str(Schema::TYPE_BOOLEAN, column_schema);
+  ObObj obj;
+  ASSERT_EQ(
+      OB_INVALID_ARGUMENT,
+      Conversions::convert_statistics_binary_to_ob_obj(allocator, binary, column_schema, obj));
+}
+
 TEST_F(TestIcebergConversions, test_int)
 {
   std::vector<uint8_t> data{0x0A, 0x00, 0x00, 0x00};

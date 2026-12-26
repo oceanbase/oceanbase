@@ -6005,8 +6005,9 @@ int ObTableLocation::try_split_integer_range(const common::ObIArray<common::ObNe
   }
   for (int64_t i = 0; OB_SUCC(ret) && !all_part && i < int_ranges.count(); ++i) {
     int64_t start_val = int_ranges.at(i).first;
-    int64_t end_val = int_ranges.at(i).second;
-    for (int64_t obj_val = start_val; OB_SUCC(ret) && obj_val <= end_val; ++obj_val) {
+    // iterate by offset, since end_val may be INT64_MAX
+    const int64_t max_offset = int_ranges.at(i).second - start_val;
+    for (int64_t offset = 0; OB_SUCC(ret) && offset <= max_offset; ++offset) {
       ObNewRange *new_range = static_cast<ObNewRange *>(allocator.alloc(sizeof(ObNewRange)));
       ObObj *obj = NULL;
       if (OB_ISNULL(new_range)) {
@@ -6018,7 +6019,7 @@ int ObTableLocation::try_split_integer_range(const common::ObIArray<common::ObNe
       } else {
         new(new_range) ObNewRange();
         obj->set_type(obj_type);
-        obj->set_int_value(obj_val);
+        obj->set_int_value(start_val + offset);
         new_range->table_id_ = table_id;
         new_range->border_flag_.set_inclusive_start();
         new_range->border_flag_.set_inclusive_end();

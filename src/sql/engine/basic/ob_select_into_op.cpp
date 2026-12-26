@@ -1219,12 +1219,27 @@ int ObSelectIntoOp::use_shared_buf(ObCsvFileWriter &data_writer,
   int64_t curr_pos = data_writer.get_curr_pos();
   if (!use_shared_buf_ && data_writer.get_last_line_pos() == 0) {
     if (OB_NOT_NULL(data_writer.get_buf()) && curr_pos > 0) {
-      MEMCPY(shared_buf_, data_writer.get_buf(), curr_pos);
+      // the writer buffer size is specified by user and may be larger than the shared buffer
+      if (curr_pos > shared_buf_len_) {
+        char *new_buf = NULL;
+        if (OB_ISNULL(new_buf = static_cast<char*>(ctx_.get_allocator().alloc(curr_pos)))) {
+          ret = OB_ALLOCATE_MEMORY_FAILED;
+          LOG_WARN("failed to allocate buffer", K(ret), K(curr_pos), K(shared_buf_len_));
+        } else {
+          shared_buf_ = new_buf;
+          shared_buf_len_ = curr_pos;
+        }
+      }
+      if (OB_SUCC(ret)) {
+        MEMCPY(shared_buf_, data_writer.get_buf(), curr_pos);
+      }
     }
-    use_shared_buf_ = true;
-    buf = shared_buf_;
-    buf_len = shared_buf_len_;
-    pos = curr_pos;
+    if (OB_SUCC(ret)) {
+      use_shared_buf_ = true;
+      buf = shared_buf_;
+      buf_len = shared_buf_len_;
+      pos = curr_pos;
+    }
   } else {
     ret = OB_ERR_UNEXPECTED;
     LOG_WARN("last line should be flushed before this line copied", K(ret));

@@ -2641,7 +2641,13 @@ int ObParquetTableRowIterator::DataLoader::get_offset_nulls_from_levels(
   int ret = OB_SUCCESS;
   int64_t offset_idx = -1;
   bool skip_null = false;
-  for (int i = 0; i < levels_count; ++i) {
+  if (levels_count > 0 && OB_UNLIKELY(coll_rep_levels_buf_.at(0) != 0)) {
+    // the first level of a batch must start a new row
+    ret = OB_INVALID_EXTERNAL_FILE;
+    LOG_USER_ERROR(OB_INVALID_EXTERNAL_FILE, "invalid parquet repetition level");
+    LOG_WARN("first repetition level is not zero", K(ret), K(coll_rep_levels_buf_.at(0)), K(levels_count));
+  }
+  for (int i = 0; OB_SUCC(ret) && i < levels_count; ++i) {
     // belong to parent level, do not need to deal in this level, skip it
     if (coll_def_levels_buf_.at(i) <= parent_def_level
         || coll_rep_levels_buf_.at(i) > max_rep_level) {
@@ -2656,6 +2662,14 @@ int ObParquetTableRowIterator::DataLoader::get_offset_nulls_from_levels(
       offset_idx++;
       offsets[offset_idx] = def_offset;
       skip_null = false;
+    } else if (OB_UNLIKELY(offset_idx < 0 && !skip_null)
+               || OB_UNLIKELY(offset_idx < 0 && coll_rep_levels_buf_.at(i) == max_rep_level)) {
+      // no previous entry to continue
+      ret = OB_INVALID_EXTERNAL_FILE;
+      LOG_USER_ERROR(OB_INVALID_EXTERNAL_FILE, "invalid parquet repetition level");
+      LOG_WARN("repetition level continues a nonexistent list", K(ret), K(i),
+               K(coll_rep_levels_buf_.at(i)), K(max_rep_level));
+      break;
     } else if (coll_rep_levels_buf_.at(i) == max_rep_level) {
       offsets[offset_idx] += def_offset;
     } else { // Line break points
@@ -3732,10 +3746,18 @@ int ObParquetTableRowIterator::ParquetPageMinMaxFilterParamBuilder::next_range(c
       LOG_TRACE("no range left", K(ret), K(page_id_),
                                  K(offset_index->page_locations().size()));
     } else {
+      const int64_t num_rows = rg_reader_->metadata()->num_rows();
+      const int64_t end_row = (page_id_ == offset_index->page_locations().size() - 1)
+                          ? num_rows
+                            : offset_index->page_locations().at(page_id_ + 1).first_row_index;
       offset = offset_index->page_locations().at(page_id_).first_row_index;
-      rows = (page_id_ == offset_index->page_locations().size() - 1)
-                          ? rg_reader_->metadata()->num_rows() - offset
-                            : offset_index->page_locations().at(page_id_ + 1).first_row_index - offset;
+      if (OB_UNLIKELY(offset < 0 || offset > end_row || end_row > num_rows)) {
+        ret = OB_INVALID_EXTERNAL_FILE;
+        LOG_USER_ERROR(OB_INVALID_EXTERNAL_FILE, "invalid parquet page location");
+        LOG_WARN("invalid page location", K(ret), K(page_id_), K(offset), K(end_row), K(num_rows));
+      } else {
+        rows = end_row - offset;
+      }
     }
   } else {
     ret = OB_ERR_UNEXPECTED;
@@ -4741,12 +4763,21 @@ int ObParquetTableRowIterator::prepare_all_column_page_locations(
         const std::vector<parquet::PageLocation> &page_locations = offset_index->page_locations();
         for (int64_t j = 0; OB_SUCC(ret) && j < page_locations.size(); ++j) {
           const parquet::PageLocation &page_location = page_locations[j];
+          const int64_t first_row = page_location.first_row_index;
+          const int64_t end_row = (j == page_locations.size() - 1)
+                                      ? rg_num_rows
+                                      : page_locations[j + 1].first_row_index;
           ObParquetPageLocation ob_parquet_page_location;
           ob_parquet_page_location.offset_ = page_location.offset;
           ob_parquet_page_location.compressed_page_size_ = page_location.compressed_page_size;
           ob_parquet_page_location.first_row_index_ = page_location.first_row_index;
 
-          if (j == page_locations.size() - 1) {
+          if (OB_UNLIKELY(first_row < 0 || first_row > end_row || end_row > rg_num_rows)) {
+            ret = OB_INVALID_EXTERNAL_FILE;
+            LOG_USER_ERROR(OB_INVALID_EXTERNAL_FILE, "invalid parquet page location");
+            LOG_WARN("invalid page location", K(ret), K(column_idx), K(j), K(first_row), K(end_row),
+                     K(rg_num_rows));
+          } else if (j == page_locations.size() - 1) {
             // last page in this column
             ob_parquet_page_location.num_rows_ = rg_num_rows - page_location.first_row_index;
             if (OB_FAIL(column_page_locations->push_back(ob_parquet_page_location))) {

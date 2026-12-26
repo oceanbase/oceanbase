@@ -406,6 +406,8 @@ int ObExternalTablePushdownFilter::apply_skipping_index_filter(const PushdownLev
                             ObArray<PageSkipInfo> *,
                             common::hash::NoPthreadDefendMode> info_map;
     OZ (info_map.create(2 * skipping_filter_nodes_.count(), attr));
+    // info_map keeps pointers to the elements of skip_infos, so skip_infos must never be reallocated
+    OZ (skip_infos.reserve(skipping_filter_nodes_.count()));
     for (int64_t i = 0; OB_SUCC(ret) && i < skipping_filter_nodes_.count(); ++i) {
       tmp_info.reset();
       ObSkippingFilterNode &node = skipping_filter_nodes_.at(i);

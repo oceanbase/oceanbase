@@ -284,15 +284,16 @@ int calc_mysql_table_priv_set(
 }
 
 int add_mysql_external_table_priv(
+    const ObSqlCtx &ctx,
     const uint64_t tenant_id,
     const TableItem *table_item,
     const uint64_t grantee_id,
     ObIArray<ObNeedPriv> &need_privs)
 {
   int ret = OB_SUCCESS;
-  if (OB_ISNULL(table_item)) {
+  if (OB_ISNULL(table_item) || OB_ISNULL(ctx.schema_guard_)) {
     ret = OB_INVALID_ARGUMENT;
-    LOG_WARN("table item is null", K(ret));
+    LOG_WARN("invalid argument", K(ret), KP(table_item), KP(ctx.schema_guard_));
   } else if (ObTableType::EXTERNAL_TABLE != table_item->table_type_) {
     // do nothing
   } else if (OB_ISNULL(table_item->ext_table_def_)) {
@@ -301,14 +302,11 @@ int add_mysql_external_table_priv(
   } else if (common::OB_INVALID_ID == table_item->ext_table_def_->external_location_id_) {
     // do nothing
   } else {
-    ObSchemaGetterGuard schema_guard;
-    CK(GCTX.schema_service_ != NULL);
-    OZ(GCTX.schema_service_->get_tenant_schema_guard(tenant_id, schema_guard));
+    // need_privs borrows the location name, so use the schema guard of the statement
     const ObLocationSchema *location_schema = NULL;
-    if (OB_FAIL(ret)) {
-    } else if (OB_FAIL(schema_guard.get_location_schema_by_id(tenant_id,
-                                                              table_item->ext_table_def_->external_location_id_,
-                                                              location_schema))) {
+    if (OB_FAIL(ctx.schema_guard_->get_location_schema_by_id(tenant_id,
+                                                             table_item->ext_table_def_->external_location_id_,
+                                                             location_schema))) {
       LOG_WARN("failed to get location schema", K(ret));
     } else if (OB_ISNULL(location_schema)) {
       ret = OB_ERR_UNEXPECTED;
@@ -2018,11 +2016,14 @@ int get_dml_stmt_need_privs(
               } else if (common::OB_INVALID_ID == table_item->ext_table_def_->external_location_id_) {
                 // do nothing
               } else {
-                ObSchemaGetterGuard schema_guard;
-                CK(GCTX.schema_service_ != NULL);
-                OZ(GCTX.schema_service_->get_tenant_schema_guard(session_priv.tenant_id_, schema_guard));
+                // need_privs borrows the location name, so use the schema guard of the statement
+                ObSchemaGetterGuard *schema_guard = NULL;
                 const ObLocationSchema *location_schema = NULL;
-                if (OB_FAIL(schema_guard.get_location_schema_by_id(session_priv.tenant_id_, table_item->ext_table_def_->external_location_id_, location_schema))) {
+                if (OB_ISNULL(basic_stmt->get_query_ctx())
+                    || OB_ISNULL(schema_guard = basic_stmt->get_query_ctx()->sql_schema_guard_.get_schema_guard())) {
+                  ret = OB_ERR_UNEXPECTED;
+                  LOG_WARN("schema guard of statement is null", K(ret), KP(basic_stmt->get_query_ctx()));
+                } else if (OB_FAIL(schema_guard->get_location_schema_by_id(session_priv.tenant_id_, table_item->ext_table_def_->external_location_id_, location_schema))) {
                   LOG_WARN("failed to get location schema", K(ret));
                 } else if (OB_ISNULL(location_schema)) {
                   ret = OB_ERR_UNEXPECTED;
@@ -2101,7 +2102,8 @@ int get_dml_stmt_need_privs_by_stmt(
         ObPrivSet table_priv_set = 0;
         if (OB_FAIL(calc_mysql_table_priv_set(dml_stmt, table_item, priv_set, table_priv_set))) {
           LOG_WARN("failed to calc mysql table priv set", K(ret));
-        } else if (OB_FAIL(add_mysql_external_table_priv(sql_ctx.session_info_->get_login_tenant_id(),
+        } else if (OB_FAIL(add_mysql_external_table_priv(sql_ctx,
+                                                         sql_ctx.session_info_->get_login_tenant_id(),
                                                          table_item,
                                                          grantee_id,
                                                          need_privs))) {
@@ -2236,7 +2238,8 @@ int get_dml_stmt_need_privs_inner(
             ObPrivSet table_priv_set = 0;
             if (OB_FAIL(calc_mysql_table_priv_set(dml_stmt, table_item, priv_set, table_priv_set))) {
               LOG_WARN("failed to calc mysql table priv set", K(ret));
-            } else if (OB_FAIL(add_mysql_external_table_priv(session_priv.tenant_id_,
+            } else if (OB_FAIL(add_mysql_external_table_priv(*sql_ctx,
+                                                             session_priv.tenant_id_,
                                                              table_item,
                                                              grantee_id,
                                                              need_privs))) {
@@ -2564,13 +2567,16 @@ int get_create_table_stmt_need_privs(
       // check location object
       if (OB_SUCC(ret) && ObTableType::EXTERNAL_TABLE == stmt->get_table_type()
           && OB_INVALID_ID != stmt->get_external_location_id()) {
-        ObSchemaGetterGuard schema_guard;
+        // need_privs borrows the location name, so use the schema guard of the statement
+        ObSchemaGetterGuard *schema_guard = NULL;
         const ObLocationSchema *location_schema = NULL;
-        CK(GCTX.schema_service_ != NULL);
-        OZ(GCTX.schema_service_->get_tenant_schema_guard(session_priv.tenant_id_, schema_guard));
-        if (OB_FAIL(schema_guard.get_location_schema_by_id(session_priv.tenant_id_,
-                                                           stmt->get_external_location_id(),
-                                                           location_schema))) {
+        if (OB_ISNULL(stmt->get_query_ctx())
+            || OB_ISNULL(schema_guard = stmt->get_query_ctx()->sql_schema_guard_.get_schema_guard())) {
+          ret = OB_ERR_UNEXPECTED;
+          LOG_WARN("schema guard of statement is null", K(ret), KP(stmt->get_query_ctx()));
+        } else if (OB_FAIL(schema_guard->get_location_schema_by_id(session_priv.tenant_id_,
+                                                                   stmt->get_external_location_id(),
+                                                                   location_schema))) {
           LOG_WARN("failed to get location schema");
         } else if (OB_ISNULL(location_schema)) {
           ret = OB_ERR_UNEXPECTED;
