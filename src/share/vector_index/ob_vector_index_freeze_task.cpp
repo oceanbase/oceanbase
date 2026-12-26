@@ -140,7 +140,11 @@ int ObVecIdxFreezeTaskExecutor::load_task(uint64_t &task_trace_base_num)
           }
         }
         if (OB_FAIL(ret) || !inc_new_task) { // release memory when fail
-          if (OB_NOT_NULL(task_ctx)) {
+          int tmp_ret = OB_SUCCESS;
+          if (inc_new_task && OB_TMP_FAIL(index_ls_mgr->get_async_task_opt().del_task_ctx(tablet_id))) {
+            // task_ctx is still referenced by task ctx map, can not free it
+            LOG_WARN("fail to delete task ctx from map", K(ret), K(tmp_ret), K(tablet_id));
+          } else if (OB_NOT_NULL(task_ctx)) {
             task_ctx->~ObVecIndexAsyncTaskCtx();
             allocator->free(task_ctx); // arena need free
             task_ctx = nullptr;
