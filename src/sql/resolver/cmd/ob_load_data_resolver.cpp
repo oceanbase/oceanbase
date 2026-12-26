@@ -655,8 +655,9 @@ int ObLoadDataResolver::pattern_match(const ObString& str, const ObString& patte
 {
   int ret = OB_SUCCESS;
   bool *dp = nullptr;
-  int32_t m = str.length() + 1;
-  int32_t n = pattern.length() + 1;
+  // use int64_t since m * n may exceed INT32_MAX
+  const int64_t m = static_cast<int64_t>(str.length()) + 1;
+  const int64_t n = static_cast<int64_t>(pattern.length()) + 1;
   ObMemAttr attr(MTL_ID(), "TLD_PATMATCH");
   if (OB_ISNULL(dp = (bool *)ob_malloc(m * n, attr))) {
     ret = OB_ALLOCATE_MEMORY_FAILED;
@@ -664,13 +665,13 @@ int ObLoadDataResolver::pattern_match(const ObString& str, const ObString& patte
   } else {
     memset(dp, false, m * n);
     dp[0] = true;
-    for (int32_t j = 1; j < n; j++) {
+    for (int64_t j = 1; j < n; j++) {
       if (pattern[j - 1] == '*') {
         dp[j] = dp[j - 1];
       }
     }
-    for (int32_t i = 1; i < m; i++) {
-      for (int32_t j = 1; j < n; j++) {
+    for (int64_t i = 1; i < m; i++) {
+      for (int64_t j = 1; j < n; j++) {
         if (pattern[j - 1] == '?' || pattern[j - 1] == str[i - 1]) {
           dp[i * n + j] = dp[(i - 1) * n + j - 1];
         } else if (pattern[j - 1] == '*') {
