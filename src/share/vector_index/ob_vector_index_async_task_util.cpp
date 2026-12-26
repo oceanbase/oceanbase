@@ -3718,11 +3718,31 @@ int ObVecIndexAsyncTask::process_data_for_index(ObPluginVectorIndexAdaptor &adap
             LOG_WARN("failed to get float vector.", K(ret));
           } else {
             if (adaptor.is_sparse_vector_index_type()) {
-              curr_total_length += vector_str.length();
-              if(curr_total_length <= VEC_INDEX_IPIVF_BUILD_COUNT_THRESHOLD) {
-                sparse_byte_lens[current_count] = vector_str.length();
-                MEMCPY(curr_vector_ptr, vector_str.ptr(), vector_str.length());
-                curr_vector_ptr += vector_str.length();
+              const uint32_t vector_length = static_cast<uint32_t>(vector_str.length());
+              if (OB_UNLIKELY(vector_length > VEC_INDEX_IPIVF_BUILD_COUNT_THRESHOLD)) {
+                ret = OB_SIZE_OVERFLOW;
+                LOG_WARN("sparse vector is too long", K(ret), K(vector_length));
+              } else if (curr_total_length + vector_length > VEC_INDEX_IPIVF_BUILD_COUNT_THRESHOLD) {
+                // no space left for current row, flush the buffered rows first
+                if (OB_FAIL(adaptor.add_snap_index(
+                        vectors, vids, out_extra_obj, extra_column_count, current_count, sparse_byte_lens))) {
+                  LOG_WARN("failed to add sparse snap index", K(ret), K(vectors), K(vids), K(current_count));
+                } else {
+                  ctx_->task_status_.progress_info_.update_progress(current_count);
+                  // extra info of current row has been filled at current_count, move it to the head
+                  for (int64_t i = 0; i < extra_column_count; ++i) {
+                    out_extra_obj[i] = out_extra_obj[current_count * extra_column_count + i];
+                  }
+                  current_count = 0;
+                  curr_vector_ptr = (char *)vectors;
+                  curr_total_length = 0;
+                }
+              }
+              if (OB_SUCC(ret)) {
+                sparse_byte_lens[current_count] = vector_length;
+                MEMCPY(curr_vector_ptr, vector_str.ptr(), vector_length);
+                curr_vector_ptr += vector_length;
+                curr_total_length += vector_length;
               }
             } else {
               for (int j = 0; OB_SUCC(ret) && j < dim; j++) {
@@ -3732,8 +3752,10 @@ int ObVecIndexAsyncTask::process_data_for_index(ObPluginVectorIndexAdaptor &adap
             vids[current_count] = vid_datum->storage_datums_[vid_column_pos].get_int();
             vid_bound.set_vid(vid_datum->storage_datums_[vid_column_pos].get_int());
             current_count += 1;
-            if (adaptor.is_sparse_vector_index_type()) {
-              if (curr_total_length >= VEC_INDEX_IPIVF_BUILD_COUNT_THRESHOLD) {
+            if (OB_FAIL(ret)) {
+            } else if (adaptor.is_sparse_vector_index_type()) {
+              // vids and out_extra_obj only have space for VEC_INDEX_HNSWSQ_BUILD_COUNT_THRESHOLD rows
+              if (current_count >= VEC_INDEX_HNSWSQ_BUILD_COUNT_THRESHOLD) {
                 if (OB_FAIL(adaptor.add_snap_index(
                         vectors, vids, out_extra_obj, extra_column_count, current_count, sparse_byte_lens))) {
                   LOG_WARN("failed to add sparse snap index", K(ret), K(vectors), K(vids), K(current_count));
@@ -3742,10 +3764,6 @@ int ObVecIndexAsyncTask::process_data_for_index(ObPluginVectorIndexAdaptor &adap
                   current_count = 0;
                   curr_vector_ptr = (char *)vectors;
                   curr_total_length = 0;
-                  // copy next data
-                  sparse_byte_lens[current_count] = vector_str.length();
-                  MEMCPY(curr_vector_ptr, vector_str.ptr(), vector_str.length());
-                  curr_vector_ptr += vector_str.length();
                 }
               }
             } else {
