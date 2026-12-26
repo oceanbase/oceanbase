@@ -71,10 +71,12 @@ int ObTableComparator::compare_to(const ObIArray<ObString> &select_columns,
           LOG_WARN("comparator value is not a number", K(ret), K_(comparator_value));
         } else {
           // has a border problem
-          // if comparator_value is bigger than INT64_MAX, atol() will return INT64_MAX
+          // if comparator_value is bigger than INT64_MAX, strntoll() will return INT64_MAX
           // so `< comparator_value` will filter the INT64_MAX
           // also when comparator_value = INT64_MIN
-          int64_t src_v = atol(comparator_value_.ptr());
+          // comparator_value_ is not null-terminated
+          int err = 0;
+          int64_t src_v = ObCharset::strntoll(comparator_value_.ptr(), comparator_value_.length(), 10, &err);
           int64_t dest_v = cell.get_int();
           cmp_ret = src_v == dest_v ? 0 :
                     (src_v > dest_v ? 1 : -1);
@@ -86,12 +88,14 @@ int ObTableComparator::compare_to(const ObIArray<ObString> &select_columns,
           LOG_WARN("comparator value is not a number", K(ret), K_(comparator_value));
         } else {
           // has a border problem
-          // if comparator_value is bigger than UINT64_MAX, strtoul() will return ULONG_MAX(UINT64_MAX)
+          // if comparator_value is bigger than UINT64_MAX, strntoull() will return ULONG_MAX(UINT64_MAX)
           // so `< comparator_value` will filter the UINT64_MAX
           // also when comparator_value = UINT64_MIN
           char *endptr = nullptr;
-          uint64_t src_v = strtoul(comparator_value_.ptr(), &endptr, 10);
-          if (OB_ISNULL(endptr) || *endptr != '\0') {
+          int err = 0;
+          // comparator_value_ is not null-terminated
+          uint64_t src_v = ObCharset::strntoull(comparator_value_.ptr(), comparator_value_.length(), 10, &endptr, &err);
+          if (OB_ISNULL(endptr) || endptr != comparator_value_.ptr() + comparator_value_.length()) {
             ret = OB_ERR_UNEXPECTED;
             LOG_WARN("comparator value is not a valid number", K(ret), K_(comparator_value));
           } else {
@@ -103,7 +107,7 @@ int ObTableComparator::compare_to(const ObIArray<ObString> &select_columns,
       } else if (ob_is_string_tc(column_type)) {
         // support varchar, char, varbinary, binary
         ObObj compare_obj;
-        compare_obj.set_varchar(comparator_value_.ptr());
+        compare_obj.set_varchar(comparator_value_);
         compare_obj.set_collation_type(cs_type);
         if (OB_FAIL(compare_obj.compare(cell, cs_type, cmp_ret))) {
           LOG_WARN("obj compare fail", K(compare_obj), K(cell), K(ret));

@@ -121,7 +121,8 @@ int ObTableAuditMultiOp::generate_stmt(const ObString &table_name, char *buf, in
     ret = OB_BUF_NOT_ENOUGH;
     LOG_WARN("buffer not enough", K(ret), K(buf_len), K(strlen(op_name)), K(tmp_table_name));
   } else {
-    int64_t n = snprintf(buf + pos, prefix_len + 1, "multi %s %s ", op_name, tmp_table_name.ptr()); // "multi $op_name $table_name"
+    int64_t n = snprintf(buf + pos, prefix_len + 1, "multi %s %.*s ", op_name,
+                         tmp_table_name.length(), tmp_table_name.ptr()); // "multi $op_name $table_name"
     pos += prefix_len;
     if (get_op_count() != 0) {
       const ObITableEntity *entity = get_entity(0);
@@ -174,7 +175,7 @@ int ObTableAuditRedisOp::generate_stmt(const ObString &table_name, char *buf, in
     // snprintf return value:
     // buf_size > str_size, return str_size
     // buf_size < str_size, truncate str and return str_size
-    int64_t n = snprintf(buf + pos, tmp_cmd_name.length() + 1, "%s", tmp_cmd_name.ptr());
+    int64_t n = snprintf(buf + pos, tmp_cmd_name.length() + 1, "%.*s", tmp_cmd_name.length(), tmp_cmd_name.ptr());
     pos += tmp_cmd_name.length();
   }
 
