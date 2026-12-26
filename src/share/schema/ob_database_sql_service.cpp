@@ -51,7 +51,7 @@ int ObDatabaseSqlService::insert_database(const ObDatabaseSchema &database_schem
                                                       exec_tenant_id, database_schema.get_database_id())))
           || OB_FAIL(dml.add_column("database_name", ObHexEscapeSqlStr(database_schema.get_database_name_str())))
           || OB_FAIL(dml.add_column("collation_type", database_schema.get_collation_type()))
-          || OB_FAIL(dml.add_column("comment", database_schema.get_comment()))
+          || OB_FAIL(dml.add_column("comment", ObHexEscapeSqlStr(database_schema.get_comment())))
           || OB_FAIL(dml.add_column("read_only", database_schema.is_read_only()))
           || OB_FAIL(dml.add_column("default_tablegroup_id", ObSchemaUtils::get_extract_schema_id(
                                                              exec_tenant_id, database_schema.get_default_tablegroup_id())))
@@ -168,7 +168,7 @@ int ObDatabaseSqlService::update_database(const ObDatabaseSchema &database_schem
     if (OB_SUCC(ret)) {
       if (OB_FAIL(dml.add_pk_column(OBJ_GET_K(database_schema, schema_version)))
           || OB_FAIL(dml.add_column("is_deleted", is_deleted))
-          || OB_FAIL(dml.add_column("comment", database_schema.get_comment()))) {
+          || OB_FAIL(dml.add_column("comment", ObHexEscapeSqlStr(database_schema.get_comment())))) {
         LOG_WARN("add column failed", K(ret));
       }
     }

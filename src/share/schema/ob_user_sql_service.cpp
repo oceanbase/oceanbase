@@ -531,8 +531,8 @@ int ObUserSqlService::rename_user(
                                                exec_tenant_id, tenant_id)))
         || OB_FAIL(dml.add_pk_column("user_id", ObSchemaUtils::get_extract_schema_id(
                                                 exec_tenant_id, user_id)))
-        || OB_FAIL(dml.add_column("user_name", new_user_name))
-        || OB_FAIL(dml.add_column("host", new_host_name))
+        || OB_FAIL(dml.add_column("user_name", ObHexEscapeSqlStr(new_user_name)))
+        || OB_FAIL(dml.add_column("host", ObHexEscapeSqlStr(new_host_name)))
         || OB_FAIL(dml.add_gmt_modified())) {
       LOG_WARN("add column failed", K(ret));
     }
@@ -763,9 +763,9 @@ int ObUserSqlService::alter_user_require(
         || OB_FAIL(dml.add_pk_column("user_id", ObSchemaUtils::get_extract_schema_id(
                                                 exec_tenant_id, user_id)))
         || OB_FAIL(dml.add_column("ssl_type", user_info.get_ssl_type()))
-        || OB_FAIL(dml.add_column("ssl_cipher", user_info.get_ssl_cipher()))
-        || OB_FAIL(dml.add_column("x509_issuer", user_info.get_x509_issuer()))
-        || OB_FAIL(dml.add_column("x509_subject", user_info.get_x509_subject()))
+        || OB_FAIL(dml.add_column("ssl_cipher", ObHexEscapeSqlStr(user_info.get_ssl_cipher())))
+        || OB_FAIL(dml.add_column("x509_issuer", ObHexEscapeSqlStr(user_info.get_x509_issuer())))
+        || OB_FAIL(dml.add_column("x509_subject", ObHexEscapeSqlStr(user_info.get_x509_subject())))
         || OB_FAIL(dml.add_gmt_modified())) {
       LOG_WARN("add column failed", K(ret));
     }
@@ -1023,7 +1023,7 @@ int ObUserSqlService::gen_user_dml(
       || OB_FAIL(dml.add_column("user_name", ObHexEscapeSqlStr(user.get_user_name())))
       || OB_FAIL(dml.add_column("host", ObHexEscapeSqlStr(user.get_host_name())))
       || OB_FAIL(dml.add_column("passwd", ObHexEscapeSqlStr(user.get_passwd())))
-      || OB_FAIL(dml.add_column("info", user.get_info()))
+      || OB_FAIL(dml.add_column("info", ObHexEscapeSqlStr(user.get_info())))
       || OB_FAIL(dml.add_column("PRIV_ALTER", user.get_priv(OB_PRIV_ALTER) ? 1 : 0))
       || OB_FAIL(dml.add_column("PRIV_CREATE", user.get_priv(OB_PRIV_CREATE) ? 1 : 0))
       || OB_FAIL(dml.add_column("PRIV_CREATE_USER", user.get_priv(OB_PRIV_CREATE_USER) ? 1 : 0))
@@ -1053,9 +1053,9 @@ int ObUserSqlService::gen_user_dml(
       || OB_FAIL(dml.add_column("PRIV_REPL_SLAVE", user.get_priv(OB_PRIV_REPL_SLAVE) ? 1 : 0))
       || OB_FAIL(dml.add_column("PRIV_REPL_CLIENT", user.get_priv(OB_PRIV_REPL_CLIENT) ? 1 : 0))
       || (is_ssl_support && OB_FAIL(dml.add_column("SSL_TYPE", user.get_ssl_type())))
-      || (is_ssl_support && OB_FAIL(dml.add_column("SSL_CIPHER", user.get_ssl_cipher())))
-      || (is_ssl_support && OB_FAIL(dml.add_column("X509_ISSUER", user.get_x509_issuer())))
-      || (is_ssl_support && OB_FAIL(dml.add_column("X509_SUBJECT", user.get_x509_subject())))
+      || (is_ssl_support && OB_FAIL(dml.add_column("SSL_CIPHER", ObHexEscapeSqlStr(user.get_ssl_cipher()))))
+      || (is_ssl_support && OB_FAIL(dml.add_column("X509_ISSUER", ObHexEscapeSqlStr(user.get_x509_issuer()))))
+      || (is_ssl_support && OB_FAIL(dml.add_column("X509_SUBJECT", ObHexEscapeSqlStr(user.get_x509_subject()))))
       || OB_FAIL(dml.add_column("TYPE", user.is_role() ? 1 : 0))
       || OB_FAIL(dml.add_column("profile_id", ObSchemaUtils::get_extract_schema_id(
                                               exec_tenant_id, user.get_profile_id())))
