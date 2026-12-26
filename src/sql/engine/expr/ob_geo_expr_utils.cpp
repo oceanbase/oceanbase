@@ -280,7 +280,10 @@ int ObGeoExprUtils::parse_axis_order(const ObString option_str,
       }
 
       if (1 == i) {
-        if ('=' != option_str[pos++]) {
+        if (pos >= end) {
+          ret = OB_INVALID_OPTION;
+          LOG_WARN("invalid axis-order str, no value", K(ret), K(pos), K(end));
+        } else if ('=' != option_str[pos++]) {
           ret = OB_INVALID_OPTION;
           LOG_WARN("invalid axis-order str", K(ret), K(pos), K(option_str[pos - 1]));
         } else {
