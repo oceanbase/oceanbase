@@ -156,6 +156,7 @@ TEST(TestBackupCompatible, test_backup_compatible)
   const int64_t buf_len = compat_sstable_meta.get_serialize_size();
   char *buf = new char [buf_len];
   ASSERT_EQ(OB_SUCCESS, compat_sstable_meta.serialize(buf, buf_len, pos));
+  const int64_t serialized_len = pos;
 
   CompatBackupSSTableMeta tmp_compat_sstable_meta;
   pos = 0;
@@ -169,6 +170,11 @@ TEST(TestBackupCompatible, test_backup_compatible)
   ASSERT_EQ(compat_sstable_meta.sstable_meta_.basic_meta_, backup_sstable_meta.sstable_meta_.basic_meta_);
   ASSERT_EQ(compat_sstable_meta.total_other_block_count_, backup_sstable_meta.total_other_block_count_);
   ASSERT_EQ(compat_sstable_meta.is_major_compaction_mview_dep_, backup_sstable_meta.is_major_compaction_mview_dep_);
+
+  // the recorded length must not exceed the remaining buffer
+  ObBackupSSTableMeta truncated_sstable_meta;
+  pos = 0;
+  ASSERT_EQ(OB_INVALID_DATA, truncated_sstable_meta.deserialize(buf, serialized_len - 1, pos));
 }
 
 }  // namespace backup

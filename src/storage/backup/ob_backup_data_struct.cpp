@@ -828,6 +828,9 @@ int ObBackupSSTableMeta::deserialize(const char *buf, const int64_t data_len, in
     if (OB_BACKUP_SSTABLE_META_V1 != version && OB_BACKUP_SSTABLE_META_V2 != version) {
       ret = OB_ERR_UNEXPECTED;
       LOG_WARN("version not match", K(ret), K(version));
+    } else if (OB_UNLIKELY(len < 0 || len > data_len - pos)) {
+      ret = OB_INVALID_DATA;
+      LOG_WARN("invalid sstable meta length", K(ret), K(len), K(data_len), K(pos));
     }
   }
   if (OB_SUCC(ret)) {
