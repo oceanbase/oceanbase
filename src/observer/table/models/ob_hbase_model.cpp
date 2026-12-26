@@ -111,11 +111,11 @@ int ObHBaseModel::check_mode_defense(ObTableExecCtx &ctx, const ObTableQueryRequ
       LOG_USER_ERROR(OB_NOT_SUPPORTED, "timeseries hbase table with row offset query");
     } else if (kv_params.is_valid() && OB_FAIL(kv_params.get_hbase_params(hbase_params))) {
       LOG_WARN("get hbase param fail", K(ret), K(kv_params));
-    } else if (hbase_params->check_existence_only_) {
+    } else if (OB_NOT_NULL(hbase_params) && hbase_params->check_existence_only_) {
       ret = OB_NOT_SUPPORTED;
       LOG_WARN("hbase series mode is not supported check existence only query", K(ret));
       LOG_USER_ERROR(OB_NOT_SUPPORTED, "timeseries hbase table with check existence only query");
-    } else if (hbase_params->allow_partial_results_) {
+    } else if (OB_NOT_NULL(hbase_params) && hbase_params->allow_partial_results_) {
       ret = OB_NOT_SUPPORTED;
       LOG_WARN("hbase series mode is not supported allow partial results query", K(ret));
       LOG_USER_ERROR(OB_NOT_SUPPORTED, "timeseries hbase table with allow partial results query");
