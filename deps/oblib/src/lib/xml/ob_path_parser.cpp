@@ -178,7 +178,7 @@ bool ObPathParserUtil::check_is_legal_tagname(const char* name, int length)
       ret_bool = false;
       LOG_WARN_RET(OB_ERR_UNEXPECTED, "first character must be _ or letter.",
           K(ret_bool), K(codepoint), K(input_stream.Tell()), KCSTRING(name));
-    } else if (ObXPathUtil::unicode_combining_mark(codepoint) || isdigit(codepoint)
+    } else if (ObXPathUtil::unicode_combining_mark(codepoint) || (codepoint < 0x80 && isdigit(codepoint))
               || ObXPathUtil::is_connector_punctuation(codepoint)
               || codepoint == 0x2D || codepoint == 0x2E){
      // - . is ok
