@@ -27,9 +27,13 @@ public:
       par_str_len_(0),
       off_str_len_(0) {}
 public:
+  // "kafka_partitions" must precede "kafka_offsets" and both must lie inside "exec_sql"
   bool is_valid() const { return OB_INVALID_ID != job_id_
                                  && !job_name_.empty()
-                                 && !exec_sql_.empty(); }
+                                 && !exec_sql_.empty()
+                                 && 0 < par_str_pos_
+                                 && static_cast<int64_t>(par_str_pos_) + par_str_len_ <= static_cast<int64_t>(off_str_pos_)
+                                 && static_cast<int64_t>(off_str_pos_) + off_str_len_ <= static_cast<int64_t>(exec_sql_.length()); }
   int64_t job_id_;
   uint32_t par_str_pos_; //the position of the substring "kafka_partitions" in the string "exec_sql"
   uint32_t off_str_pos_; //the position of the substring "kafka_offsets" in the string "exec_sql"
