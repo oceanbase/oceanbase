@@ -7,6 +7,7 @@
 #include "observer/mysql/obmp_change_user.h"
 #include "sql/ob_sql.h"
 #include "rpc/obmysql/packet/ompk_auth_switch.h"
+#include "observer/mysql/obmp_stmt_execute.h"
 #include "observer/mysql/obmp_stmt_send_piece_data.h"
 #include "lib/encrypt/ob_encrypted_helper.h"
 #include "lib/net/ob_net_util.h"
@@ -52,7 +53,7 @@ int ObMPChangeUser::deserialize()
       const char *buf = pkt_.get_cdata();
       const char *pos = pkt_.get_cdata();
       // need skip command byte
-      const int64_t len = pkt_.get_clen() - 1;
+      const int64_t len = static_cast<int64_t>(pkt_.get_clen()) - 1;
       const char *end = buf + len;
 
       if (OB_LIKELY(pos < end)) {
@@ -65,8 +66,14 @@ int ObMPChangeUser::deserialize()
         if (capability.cap_flags_.OB_CLIENT_SECURE_CONNECTION) {
           uint8_t auth_response_len = 0;
           ObMySQLUtil::get_uint1(pos, auth_response_len);
-          auth_response_.assign_ptr(pos, static_cast<int32_t>(auth_response_len));
-          pos += auth_response_len;
+          if (OB_UNLIKELY(auth_response_len > end - pos)) {
+            ret = OB_INVALID_ARGUMENT;
+            LOG_WARN("auth response exceeds packet boundary", K(ret), K(auth_response_len),
+                     "remain_len", end - pos);
+          } else {
+            auth_response_.assign_ptr(pos, static_cast<int32_t>(auth_response_len));
+            pos += auth_response_len;
+          }
         } else {
           int64_t len = strnlen(pos, end - pos);
           auth_response_.assign_ptr(pos, static_cast<int32_t>(len));
@@ -74,17 +81,22 @@ int ObMPChangeUser::deserialize()
         }
       }
 
-      if (OB_LIKELY(pos < end)) {
+      if (OB_SUCC(ret) && OB_LIKELY(pos < end)) {
         int64_t len = strnlen(pos, end - pos);
         database_.assign_ptr(pos, static_cast<int32_t>(len));
         pos += database_.length() + 1;
       }
 
-      if (OB_LIKELY(pos < end)) {
-        ObMySQLUtil::get_uint2(pos, charset_);
+      if (OB_SUCC(ret) && OB_LIKELY(pos < end)) {
+        if (OB_UNLIKELY(end - pos < static_cast<int64_t>(sizeof(charset_)))) {
+          ret = OB_INVALID_ARGUMENT;
+          LOG_WARN("charset exceeds packet boundary", K(ret), "remain_len", end - pos);
+        } else {
+          ObMySQLUtil::get_uint2(pos, charset_);
+        }
       }
 
-      if (OB_LIKELY(pos < end)) {
+      if (OB_SUCC(ret) && OB_LIKELY(pos < end)) {
         if (capability.cap_flags_.OB_CLIENT_PLUGIN_AUTH) {
           int64_t len = strnlen(pos, end - pos);
           auth_plugin_name_.assign_ptr(pos, static_cast<int32_t>(len));
@@ -92,12 +104,18 @@ int ObMPChangeUser::deserialize()
         }
       }
 
-      if (OB_LIKELY(pos < end)) {
+      if (OB_SUCC(ret) && OB_LIKELY(pos < end)) {
         if (capability.cap_flags_.OB_CLIENT_CONNECT_ATTRS) {
           uint64_t all_attrs_len = 0;
           const char *attrs_end = NULL;
-          if (OB_FAIL(ObMySQLUtil::get_length(pos, all_attrs_len))) {
+          ObPSAnalysisChecker checker;
+          checker.init(pos, end - pos);
+          if (OB_FAIL(checker.decode_length(pos, all_attrs_len))) {
             LOG_WARN("fail to get all_attrs_len", K(ret));
+          } else if (OB_UNLIKELY(all_attrs_len > static_cast<uint64_t>(end - pos))) {
+            ret = OB_INVALID_ARGUMENT;
+            LOG_WARN("connect attrs exceed packet boundary", K(ret), K(all_attrs_len),
+                     "remain_len", end - pos);
           } else {
             attrs_end = pos + all_attrs_len;
           }
@@ -121,6 +139,11 @@ int ObMPChangeUser::deserialize()
           }
         } // end connect attrs
       } // end if
+
+      if (OB_FAIL(ret)) {
+        // process() is skipped when deserialize fails, so tell the client here
+        send_error_packet(ret, NULL);
+      }
     }
   }
   return ret;
@@ -135,16 +158,22 @@ int ObMPChangeUser::decode_string_kv(const char *attrs_end, const char *&pos, Ob
     ret = OB_INVALID_ARGUMENT;
     LOG_WARN("invalie input value", K(pos), K(ret));
   } else {
-    if (OB_FAIL(ObMySQLUtil::get_length(pos, key_len))) {
-      OB_LOG(WARN, "fail t get key len", K(pos), K(ret));
-    } else if (pos + key_len >= attrs_end) {
+    ObPSAnalysisChecker checker;
+    checker.init(pos, attrs_end - pos);
+    if (OB_FAIL(checker.decode_length(pos, key_len))) {
+      OB_LOG(WARN, "fail t get key len", KP(pos), K(ret));
+    } else if (key_len >= static_cast<uint64_t>(attrs_end - pos)) {
       // skip this value
       pos = attrs_end;
     } else {
       kv.key_.assign_ptr(pos, static_cast<uint32_t>(key_len));
       pos += key_len;
-      if (OB_FAIL(ObMySQLUtil::get_length(pos, value_len))) {
-        OB_LOG(WARN, "fail t get value len", K(pos), K(ret));
+      if (OB_FAIL(checker.decode_length(pos, value_len))) {
+        OB_LOG(WARN, "fail t get value len", KP(pos), K(ret));
+      } else if (OB_UNLIKELY(value_len > static_cast<uint64_t>(attrs_end - pos))) {
+        ret = OB_INVALID_ARGUMENT;
+        OB_LOG(WARN, "value exceeds attrs boundary", K(ret), K(value_len),
+               "remain_len", attrs_end - pos);
       } else {
         kv.value_.assign_ptr(pos, static_cast<uint32_t>(value_len));
         pos += value_len;
