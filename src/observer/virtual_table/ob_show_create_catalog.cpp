@@ -581,6 +581,7 @@ int ObShowCreateCatalog::print_rest_catalog_definition(const ObRestCatalogProper
                                                        char *buf, const int64_t &buf_len, int64_t &pos) const
 {
   int ret = OB_SUCCESS;
+  ObString secret_str("********");
 
   if (OB_SUCC(ret)) {
     if (OB_FAIL(databuff_printf(buf,
@@ -627,8 +628,8 @@ int ObShowCreateCatalog::print_rest_catalog_definition(const ObRestCatalogProper
                                 pos,
                                 "\n  %s = '%.*s',",
                                 ObRestCatalogProperties::OPTION_NAMES[ObRestCatalogProperties::ACCESSID],
-                                rest.accessid_.length(),
-                                rest.accessid_.ptr()))) {
+                                secret_str.length(),
+                                secret_str.ptr()))) {
       LOG_WARN("failed to print REST_INFO", K(ret));
     }
   }
@@ -639,8 +640,8 @@ int ObShowCreateCatalog::print_rest_catalog_definition(const ObRestCatalogProper
                                 pos,
                                 "\n  %s = '%.*s',",
                                 ObRestCatalogProperties::OPTION_NAMES[ObRestCatalogProperties::ACCESSKEY],
-                                rest.accesskey_.length(),
-                                rest.accesskey_.ptr()))) {
+                                secret_str.length(),
+                                secret_str.ptr()))) {
       LOG_WARN("failed to print REST_INFO", K(ret));
     }
   }
@@ -699,8 +700,8 @@ int ObShowCreateCatalog::print_rest_catalog_definition(const ObRestCatalogProper
                                 pos,
                                 "\n  %s = '%.*s',",
                                 ObRestCatalogProperties::OPTION_NAMES[ObRestCatalogProperties::TOKEN],
-                                rest.token_.length(),
-                                rest.token_.ptr()))) {
+                                secret_str.length(),
+                                secret_str.ptr()))) {
       LOG_WARN("failed to print REST_INFO", K(ret));
     }
   }
