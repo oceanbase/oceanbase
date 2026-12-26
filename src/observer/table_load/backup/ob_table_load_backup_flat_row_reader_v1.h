@@ -50,6 +50,11 @@ public:
 
 private:
   void force_read_meta() { is_first_row_ = true; }
+  // whether [pos_, pos_ + size) is inside the current row
+  OB_INLINE bool can_read(const int64_t size) const
+  {
+    return pos_ >= start_pos_ && pos_ <= row_end_pos_ && size <= row_end_pos_ - pos_;
+  }
   template<class T>
   const T *read();
   int setup_row(const char *buf,

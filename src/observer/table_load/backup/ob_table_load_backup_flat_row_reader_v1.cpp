@@ -16,7 +16,12 @@ using namespace common;
 
 #define READ_STORE(origin_obj, obj_set_fun, medium_type) \
   { \
-    origin_obj.obj_set_fun(*read<medium_type>()); \
+    if (OB_UNLIKELY(!can_read(sizeof(medium_type)))) { \
+      ret = OB_BUF_NOT_ENOUGH; \
+      LOG_WARN("buf not enough", KR(ret), K(pos_), K(start_pos_), K(row_end_pos_)); \
+    } else { \
+      origin_obj.obj_set_fun(*read<medium_type>()); \
+    } \
   }
 
 template<class T>
@@ -88,10 +93,20 @@ int ObFlatRowReaderV1::read_text_store(
   if (STORE_WITHOUT_COLLATION == store_meta.attr_) {
     obj.set_collation_type(CS_TYPE_UTF8MB4_GENERAL_CI);
   } else if (STORE_WITH_COLLATION == store_meta.attr_) {
-    obj.set_collation_type(static_cast<ObCollationType>(*read<uint8_t>()));
+    if (OB_UNLIKELY(!can_read(sizeof(uint8_t)))) {
+      ret = OB_BUF_NOT_ENOUGH;
+      LOG_WARN("buf not enough", KR(ret), K(pos_), K(start_pos_), K(row_end_pos_));
+    } else {
+      obj.set_collation_type(static_cast<ObCollationType>(*read<uint8_t>()));
+    }
   } else {
     ret = OB_NOT_SUPPORTED;
     LOG_WARN("row reader only suport utf8 character set", KR(ret), K(store_meta.attr_));
+  }
+  // type, scale and version take one byte each
+  if (OB_SUCC(ret) && OB_UNLIKELY(!can_read(3 * sizeof(uint8_t)))) {
+    ret = OB_BUF_NOT_ENOUGH;
+    LOG_WARN("buf not enough", KR(ret), K(pos_), K(start_pos_), K(row_end_pos_));
   }
   if (OB_SUCC(ret)) {
     const uint8_t *type = read<uint8_t>();
@@ -104,8 +119,12 @@ int ObFlatRowReaderV1::read_text_store(
       LOG_WARN("[LOB] unexpected text store version", KR(ret), K(*version));
     } else {
       if (lob_scale.is_in_row()) {
-        const uint32_t *len = read<uint32_t>();
-        if(pos_ + *len > row_end_pos_){
+        const uint32_t *len = nullptr;
+        if (OB_UNLIKELY(!can_read(sizeof(uint32_t)))) {
+          ret = OB_BUF_NOT_ENOUGH;
+          LOG_WARN("buf not enough", KR(ret), K(pos_), K(row_end_pos_));
+        } else if (FALSE_IT(len = read<uint32_t>())) {
+        } else if(pos_ + *len > row_end_pos_){
           ret = OB_BUF_NOT_ENOUGH;
           LOG_WARN("buf is not large", KR(ret), K(pos_), K(*len), K(row_end_pos_));
         } else {
@@ -152,11 +171,15 @@ int ObFlatRowReaderV1::read_column_no_meta(
     ObObj &obj)
 {
   int ret = OB_SUCCESS;
-  const ObStoreMeta *meta = read<ObStoreMeta>();
+  const ObStoreMeta *meta = nullptr;
   if (OB_UNLIKELY(obj.is_null() || obj.is_nop_value())) {
     ret = OB_ERR_UNEXPECTED;
     LOG_ERROR("obj can not be null or nop here!!!", KR(ret), K(obj), K(src_meta));
+  } else if (OB_UNLIKELY(!can_read(sizeof(ObStoreMeta)))) {
+    ret = OB_BUF_NOT_ENOUGH;
+    LOG_WARN("buf not enough", KR(ret), K(pos_), K(start_pos_), K(row_end_pos_));
   } else {
+    meta = read<ObStoreMeta>();
     switch (meta->type_) {
       case ObNullStoreType: {
         obj.set_null();
@@ -192,10 +215,18 @@ int ObFlatRowReaderV1::read_column_no_meta(
       }
       case ObNumberStoreType: {
         number::ObNumber::Desc tmp_desc;
-        tmp_desc.desc_ = *read<uint32_t>();
-        tmp_desc.reserved_ = tmp_desc.len_;
-        obj.set_number_value(tmp_desc, 0 == tmp_desc.len_ ? NULL : (uint32_t*)(buf_ + pos_));
-        pos_ += sizeof(uint32_t) * tmp_desc.len_;
+        if (OB_UNLIKELY(!can_read(sizeof(uint32_t)))) {
+          ret = OB_BUF_NOT_ENOUGH;
+          LOG_WARN("buf not enough", KR(ret), K(pos_), K(row_end_pos_));
+        } else if (FALSE_IT(tmp_desc.desc_ = *read<uint32_t>())) {
+        } else if (OB_UNLIKELY(!can_read(sizeof(uint32_t) * tmp_desc.len_))) {
+          ret = OB_BUF_NOT_ENOUGH;
+          LOG_WARN("buf not enough for number digits", KR(ret), K(pos_), K(tmp_desc.desc_), K(row_end_pos_));
+        } else {
+          tmp_desc.reserved_ = tmp_desc.len_;
+          obj.set_number_value(tmp_desc, 0 == tmp_desc.len_ ? NULL : (uint32_t*)(buf_ + pos_));
+          pos_ += sizeof(uint32_t) * tmp_desc.len_;
+        }
         break;
       }
       case ObTimestampStoreType: {
@@ -261,14 +292,23 @@ int ObFlatRowReaderV1::read_column_no_meta(
         if (0 == meta->attr_) {
           obj.set_collation_type(CS_TYPE_UTF8MB4_GENERAL_CI);
         } else if (1 == meta->attr_) {
-          obj.set_collation_type(static_cast<ObCollationType>(*read<uint8_t>()));
+          if (OB_UNLIKELY(!can_read(sizeof(uint8_t)))) {
+            ret = OB_BUF_NOT_ENOUGH;
+            LOG_WARN("buf not enough", KR(ret), K(pos_), K(start_pos_), K(row_end_pos_));
+          } else {
+            obj.set_collation_type(static_cast<ObCollationType>(*read<uint8_t>()));
+          }
         } else {
           ret = OB_NOT_SUPPORTED;
           LOG_WARN("only suport utf8 character set", KR(ret), K(meta->attr_));
         }
         if (OB_SUCC(ret)) {
-          const uint32_t *len = read<uint32_t>();
-          if(OB_UNLIKELY(pos_ + *len > row_end_pos_)){
+          const uint32_t *len = nullptr;
+          if (OB_UNLIKELY(!can_read(sizeof(uint32_t)))) {
+            ret = OB_BUF_NOT_ENOUGH;
+            LOG_WARN("buf not enough", KR(ret), K(pos_), K(row_end_pos_));
+          } else if (FALSE_IT(len = read<uint32_t>())) {
+          } else if(OB_UNLIKELY(pos_ + *len > row_end_pos_)){
             ret = OB_BUF_NOT_ENOUGH;
             LOG_WARN("buf is not large", KR(ret), K(pos_), K(*len), K(row_end_pos_));
           } else {
@@ -290,8 +330,12 @@ int ObFlatRowReaderV1::read_column_no_meta(
       }
       case ObHexStoreType: {
         ObString value;
-        const int32_t *len = read<int32_t>();
-        if (OB_UNLIKELY(pos_ + *len > row_end_pos_)) {
+        const int32_t *len = nullptr;
+        if (OB_UNLIKELY(!can_read(sizeof(int32_t)))) {
+          ret = OB_BUF_NOT_ENOUGH;
+          LOG_WARN("buf not enough", KR(ret), K(pos_), K(row_end_pos_));
+        } else if (FALSE_IT(len = read<int32_t>())) {
+        } else if (OB_UNLIKELY(*len < 0 || pos_ + *len > row_end_pos_)) {
           ret = OB_BUF_NOT_ENOUGH;
           LOG_WARN( "buf not enough", KR(ret), K(pos_), K(*len), K(row_end_pos_));
         } else {
@@ -433,12 +477,20 @@ int ObFlatRowReaderV1::read_column(
     }
     case ObNumberStoreType: {
       number::ObNumber::Desc tmp_desc;
-      tmp_desc.desc_ = *read<uint32_t>();
-      tmp_desc.reserved_ = tmp_desc.len_;
-      obj.set_number(tmp_desc, 0 == tmp_desc.len_ ? NULL : (uint32_t*)(buf_ + pos_));
-      pos_ += sizeof(uint32_t) * tmp_desc.len_;
-      if(ObNumberTC == type_class && !obj.get_number().is_negative()){
-        need_cast = false;
+      if (OB_UNLIKELY(!can_read(sizeof(uint32_t)))) {
+        ret = OB_BUF_NOT_ENOUGH;
+        LOG_WARN("buf not enough", KR(ret), K(pos_), K(row_end_pos_));
+      } else if (FALSE_IT(tmp_desc.desc_ = *read<uint32_t>())) {
+      } else if (OB_UNLIKELY(!can_read(sizeof(uint32_t) * tmp_desc.len_))) {
+        ret = OB_BUF_NOT_ENOUGH;
+        LOG_WARN("buf not enough for number digits", KR(ret), K(pos_), K(tmp_desc.desc_), K(row_end_pos_));
+      } else {
+        tmp_desc.reserved_ = tmp_desc.len_;
+        obj.set_number(tmp_desc, 0 == tmp_desc.len_ ? NULL : (uint32_t*)(buf_ + pos_));
+        pos_ += sizeof(uint32_t) * tmp_desc.len_;
+        if(ObNumberTC == type_class && !obj.get_number().is_negative()){
+          need_cast = false;
+        }
       }
       break;
     }
@@ -505,15 +557,24 @@ int ObFlatRowReaderV1::read_column(
       if (0 == meta->attr_) {
         obj.set_collation_type(CS_TYPE_UTF8MB4_GENERAL_CI);
       } else if (1 == meta->attr_) {
-        obj.set_collation_type(static_cast<ObCollationType>(*read<uint8_t>()));
+        if (OB_UNLIKELY(!can_read(sizeof(uint8_t)))) {
+          ret = OB_BUF_NOT_ENOUGH;
+          LOG_WARN("buf not enough", KR(ret), K(pos_), K(start_pos_), K(row_end_pos_));
+        } else {
+          obj.set_collation_type(static_cast<ObCollationType>(*read<uint8_t>()));
+        }
       } else {
         ret = OB_NOT_SUPPORTED;
         STORAGE_LOG(WARN, "row reader only suport utf8 character set.",
                     K(ret), K(meta->attr_));
       }
       if (OB_SUCC(ret)) {
-        const uint32_t *len = read<uint32_t>();
-        if(pos_ + *len > row_end_pos_){
+        const uint32_t *len = nullptr;
+        if (OB_UNLIKELY(!can_read(sizeof(uint32_t)))) {
+          ret = OB_BUF_NOT_ENOUGH;
+          LOG_WARN("buf not enough", KR(ret), K(pos_), K(row_end_pos_));
+        } else if (FALSE_IT(len = read<uint32_t>())) {
+        } else if(pos_ + *len > row_end_pos_){
           ret = OB_BUF_NOT_ENOUGH;
           STORAGE_LOG(WARN, "buf is not large",
                       K(ret), K(pos_), K(*len), K(row_end_pos_));
@@ -540,8 +601,12 @@ int ObFlatRowReaderV1::read_column(
     }
     case ObHexStoreType: {
       ObString value;
-      const uint32_t *len = read<uint32_t>();
-      if (pos_ + *len > row_end_pos_) {
+      const uint32_t *len = nullptr;
+      if (OB_UNLIKELY(!can_read(sizeof(uint32_t)))) {
+        ret = OB_BUF_NOT_ENOUGH;
+        LOG_WARN("buf not enough", KR(ret), K(pos_), K(row_end_pos_));
+      } else if (FALSE_IT(len = read<uint32_t>())) {
+      } else if (pos_ + *len > row_end_pos_) {
         ret = OB_BUF_NOT_ENOUGH;
         LOG_WARN("buf not enough", KR(ret), K(pos_), K(*len), K(row_end_pos_));
       } else {
@@ -583,8 +648,12 @@ int ObFlatRowReaderV1::read_column(
       break;
     }
     case ObRowIDStoreType: {
-      const uint32_t str_len = *read<uint32_t>();
-      if (OB_UNLIKELY(pos_ + str_len > row_end_pos_)) {
+      uint32_t str_len = 0;
+      if (OB_UNLIKELY(!can_read(sizeof(uint32_t)))) {
+        ret = OB_BUF_NOT_ENOUGH;
+        LOG_WARN("buf not enough", KR(ret), K(pos_), K(row_end_pos_));
+      } else if (FALSE_IT(str_len = *read<uint32_t>())) {
+      } else if (OB_UNLIKELY(pos_ + str_len > row_end_pos_)) {
         ret = OB_BUF_NOT_ENOUGH;
         STORAGE_LOG(WARN, "buffer not enough", K(ret), K(str_len), K(pos_), K(row_end_pos_));
       } else {
@@ -662,7 +731,11 @@ int ObFlatRowReaderV1::read_columns(
       }
       pos_ = start_pos_ + column_index_offset;
 
-      if (read_no_meta && column_index_item->get_is_column_type_matched()) {
+      if (OB_UNLIKELY(!can_read(sizeof(ObStoreMeta)))) {
+        ret = OB_BUF_NOT_ENOUGH;
+        LOG_WARN("column offset is out of row", KR(ret), K(store_index), K(column_index_offset),
+                  K(start_pos_), K(row_end_pos_));
+      } else if (read_no_meta && column_index_item->get_is_column_type_matched()) {
         // Essentiall there is no need to set the meta in the ObObj each time if it's not
         // going to change anyway.
         if (OB_FAIL(read_column_no_meta(request_type, allocator, row.cells_[i]))) {
