@@ -22,10 +22,37 @@ typedef struct _ObTileValue {
   VectorTile__Tile__Value value_;
   void *ptr_;
   int32_t len_;
+  // For non-string values ptr_ points to a local variable of the caller, which is gone when the
+  // hash map compares the stored key later, so read the copy kept in value_ instead.
+  inline const void *data() const
+  {
+    const void *data_ptr = ptr_;
+    switch (value_.test_oneof_case) {
+      case VECTOR_TILE__TILE__VALUE__TEST_ONEOF_FLOAT_VALUE:
+        data_ptr = &value_.float_value;
+        break;
+      case VECTOR_TILE__TILE__VALUE__TEST_ONEOF_DOUBLE_VALUE:
+        data_ptr = &value_.double_value;
+        break;
+      case VECTOR_TILE__TILE__VALUE__TEST_ONEOF_INT_VALUE:
+      case VECTOR_TILE__TILE__VALUE__TEST_ONEOF_SINT_VALUE:
+        data_ptr = &value_.int_value;
+        break;
+      case VECTOR_TILE__TILE__VALUE__TEST_ONEOF_UINT_VALUE:
+        data_ptr = &value_.uint_value;
+        break;
+      case VECTOR_TILE__TILE__VALUE__TEST_ONEOF_BOOL_VALUE:
+        data_ptr = &value_.bool_value;
+        break;
+      default:
+        break;
+    }
+    return data_ptr;
+  }
   inline uint64_t hash() const
   {
     uint64_t hash_val = 0;
-    hash_val = murmurhash(ptr_, len_, hash_val);
+    hash_val = murmurhash(data(), len_, hash_val);
     return hash_val;
   }
 
@@ -37,8 +64,8 @@ typedef struct _ObTileValue {
   inline uint64_t cal_hash(uint64_t seed) const
   {
     uint64_t hash_val = seed;
-    if (OB_LIKELY(NULL != ptr_) && OB_LIKELY(len_ > 0)) {
-      hash_val = murmurhash(ptr_, len_, hash_val);
+    if (OB_LIKELY(NULL != data()) && OB_LIKELY(len_ > 0)) {
+      hash_val = murmurhash(data(), len_, hash_val);
     }
     return hash_val;
   }
@@ -52,10 +79,10 @@ typedef struct _ObTileValue {
   inline bool operator==(const _ObTileValue &other) const
   {
     bool bret = false;
-    if (ptr_ == other.ptr_ && len_ == other.len_) {
+    if (data() == other.data() && len_ == other.len_) {
       bret = true;
     } else if (len_ == other.len_) {
-      bret = memcmp(ptr_, other.ptr_, len_) == 0;
+      bret = memcmp(data(), other.data(), len_) == 0;
     }
     return bret;
   }
