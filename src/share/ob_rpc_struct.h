@@ -6898,7 +6898,7 @@ public:
   virtual bool contain_sensitive_data() const { return true; }
 
   TO_STRING_KV(K_(tenant_id), K_(priv_level), K_(db), K_(table), K_(priv_set),
-               K_(users_passwd), K_(hosts), K_(plugins), K_(need_create_user), K_(has_create_user_priv),
+               "users_passwd_count", users_passwd_.count(), K_(hosts), K_(plugins), K_(need_create_user), K_(has_create_user_priv),
                K_(option), K_(object_type), K_(object_id), K_(grantor_id), K_(ins_col_ids),
                K_(upd_col_ids), K_(ref_col_ids), K_(grantor_id), K_(column_names_priv),
                K_(grantor), K_(grantor_host), K_(catalog), K_(sensitive_rule),
