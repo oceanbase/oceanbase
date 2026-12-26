@@ -1353,7 +1353,7 @@ int ObHiveTableMetadata::convert_collection_type_info(const ObString &src,
     const char *dst_ptr = dst.ptr();
     char letter = '\0';
 
-    for (int32_t index = dst_len - 1; dst_len > 0; index --) {
+    for (int32_t index = dst_len - 1; index >= 0; index --) {
       letter = dst_ptr[index];
       if (letter == '(' && start_index == -1) {
         start_index = index + 1;
