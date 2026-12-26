@@ -470,13 +470,18 @@ int ObLockExecutor::query_lock_id_(const ObString &lock_name,
   // 1. check if there's a lock with the same lock name
   char where_cond[WHERE_CONDITION_BUFFER_SIZE] = {0};
   char table_name[MAX_FULL_TABLE_NAME_LENGTH] = {0};
+  ObCStringHelper helper;
+  const char *lock_name_str = nullptr;
   // generate corresponding lock handle for the lock name,
   // and insert them into the inner table DBMS_LOCK_ALLOCATED
 
   lock_id = OB_INVALID_OBJECT_ID;
 
+  // executed through GCTX.sql_proxy_, always parsed in mysql mode
+  OX (lock_name_str = helper.convert(ObHexEscapeSqlStr(lock_name, false, false)));
+  OV (OB_NOT_NULL(lock_name_str), OB_ALLOCATE_MEMORY_FAILED, lock_name);
   OZ (databuff_printf(where_cond, WHERE_CONDITION_BUFFER_SIZE,
-                      "WHERE name = '%.*s'", lock_name.length(), lock_name.ptr()));
+                      "WHERE name = '%s'", lock_name_str));
   OZ (databuff_printf(table_name, MAX_FULL_TABLE_NAME_LENGTH,
                       "%s.%s", OB_SYS_DATABASE_NAME, OB_ALL_DBMS_LOCK_ALLOCATED_TNAME));
   OZ (ObTableAccessHelper::read_single_row(tenant_id,
@@ -503,13 +508,18 @@ int ObLockExecutor::query_lock_id_and_lock_handle_(const ObString &lock_name,
   char where_cond[WHERE_CONDITION_BUFFER_SIZE] = {0};
   char table_name[MAX_FULL_TABLE_NAME_LENGTH] = {0};
   int64_t lock_handle_len = 0;
+  ObCStringHelper helper;
+  const char *lock_name_str = nullptr;
   // generate corresponding lock handle for the lock name,
   // and insert them into the inner table DBMS_LOCK_ALLOCATED
 
   lock_id = OB_INVALID_OBJECT_ID;
 
+  // executed through GCTX.sql_proxy_, always parsed in mysql mode
+  OX (lock_name_str = helper.convert(ObHexEscapeSqlStr(lock_name, false, false)));
+  OV (OB_NOT_NULL(lock_name_str), OB_ALLOCATE_MEMORY_FAILED, lock_name);
   OZ (databuff_printf(where_cond, WHERE_CONDITION_BUFFER_SIZE,
-                      "WHERE name = '%.*s'", lock_name.length(), lock_name.ptr()));
+                      "WHERE name = '%s'", lock_name_str));
   OZ (databuff_printf(table_name, MAX_FULL_TABLE_NAME_LENGTH,
                       "%s.%s", OB_SYS_DATABASE_NAME, OB_ALL_DBMS_LOCK_ALLOCATED_TNAME));
   OZ (ObTableAccessHelper::read_single_row(tenant_id,
