@@ -375,6 +375,7 @@ unittest/**/unittest_*
 !unittest/**/test_*.*
 !unittest/**/**/test_*.*
 !unittest/**/unittest_*.*
+!unittest/sql/engine/op_tests/test_data/
 
 unittest/clog/deploy/log_tool
 unittest/clog/deploy/ob_server_main
