@@ -1911,12 +1911,16 @@ int extract_cert_expired_time(const char* cert, const int64_t cert_len, int64_t 
   } else {
     ASN1_TIME *notAfter = NULL;
     X509_INFO *x509_info = NULL;
-    if (OB_ISNULL(x509_info = sk_X509_INFO_value(chain, 0))) {
+    if (OB_ISNULL(x509_info = sk_X509_INFO_value(chain, 0)) || OB_ISNULL(x509_info->x509)) {
       ret = OB_INVALID_ARGUMENT;
       LOG_WARN("get app cert failed!", K(ret));
     } else if (OB_ISNULL((notAfter = X509_get_notAfter(x509_info->x509)))) {
       ret = OB_INVALID_ARGUMENT;
       LOG_WARN("X509_get_notAfter failed",K(ret));
+    } else if (OB_ISNULL(notAfter->data) || OB_UNLIKELY(notAfter->length < 12)) {
+      // YYMMDDHHMMSS is read below
+      ret = OB_INVALID_ARGUMENT;
+      LOG_WARN("invalid notAfter in cert", K(ret), "length", notAfter->length);
     } else {
       struct tm tm1;
       memset (&tm1, 0, sizeof (tm1));
