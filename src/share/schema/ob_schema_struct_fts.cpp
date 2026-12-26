@@ -68,9 +68,9 @@ int ObFTSIndexParams::append_param_str(char *buf, const int64_t buf_len, int64_t
   int64_t tmp_pos = 0;
   if (FAILEDx(databuff_printf(tmp, OB_MAX_INDEX_PARAMS_LENGTH, tmp_pos, "FTS_INDEX_TYPE = %.*s ", fts_index_type_str.length(), fts_index_type_str.ptr()))) {
     LOG_WARN("fail to append fts index type", K(ret));
-  } else if (tmp_pos > buf_len) {
+  } else if (tmp_pos > buf_len - pos) {
     ret = OB_SIZE_OVERFLOW;
-    LOG_WARN("buffer is not enough", K(ret), K(tmp_pos), K(buf_len));
+    LOG_WARN("buffer is not enough", K(ret), K(tmp_pos), K(buf_len), K(pos));
   } else {
     MEMCPY(buf + pos, tmp, tmp_pos);
     pos += tmp_pos;
