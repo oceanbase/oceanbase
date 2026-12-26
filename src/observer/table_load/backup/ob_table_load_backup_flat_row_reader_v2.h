@@ -47,6 +47,11 @@ private:
   int read_json_store(const ObStoreMeta &store_meta,
                       common::ObIAllocator &allocator,
                       common::ObObj &obj);
+  // whether [pos_, pos_ + size) is inside the current row
+  OB_INLINE bool can_read(const int64_t size) const
+  {
+    return pos_ >= start_pos_ && pos_ <= row_end_pos_ && size <= row_end_pos_ - pos_;
+  }
   template<class T>
   static const T *read(const char *row_buf, int64_t &pos);
 private:

@@ -36,9 +36,14 @@ int ObConstDecoder::decode_without_dict(const ObColumnDecoderCtx &ctx, ObObj &ce
         case ObIntSC:
         case ObUIntSC: {
           cell.v_.uint64_ = 0;
-          MEMCPY(&cell.v_, meta_header_->payload_, len);
-          if ((cell.v_.uint64_ >> (len * CHAR_BIT - 1) & 0x1) && ObIntTC == tc) {
-            cell.v_.uint64_ |=  ~INTEGER_MASK_TABLE[len];
+          if (OB_UNLIKELY(len <= 0 || len > static_cast<int64_t>(sizeof(cell.v_.uint64_)))) {
+            ret = OB_INVALID_DATA;
+            LOG_WARN("invalid integer cell length", K(ret), K(len));
+          } else {
+            MEMCPY(&cell.v_, meta_header_->payload_, len);
+            if ((cell.v_.uint64_ >> (len * CHAR_BIT - 1) & 0x1) && ObIntTC == tc) {
+              cell.v_.uint64_ |=  ~INTEGER_MASK_TABLE[len];
+            }
           }
           break;
         }
@@ -800,7 +805,9 @@ int ObConstDecoder::extract_ref_and_null_count(
     } else {
       except_table_pos = row_id_arr.lower_bound_(
             meta_header_->payload_ + count, 0, count, row_id);
-      next_except_row_id = row_id_arr.at_(meta_header_->payload_ + count, except_table_pos);
+      if (except_table_pos < count) {
+        next_except_row_id = row_id_arr.at_(meta_header_->payload_ + count, except_table_pos);
+      }
       if (except_table_pos == count || row_id != next_except_row_id) {
         *curr_ref= static_cast<uint32_t>(const_ref);
       } else {

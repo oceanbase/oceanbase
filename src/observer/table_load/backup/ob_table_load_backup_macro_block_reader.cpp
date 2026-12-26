@@ -76,6 +76,15 @@ int ObTableLoadBackupMacroBlockReader::inner_init()
     LOG_WARN("fail to get compressor_", KR(ret), K(meta_.compressor_));
   } else if (OB_FAIL(col_map_.init(&meta_))) {
     LOG_WARN("fail to init col map", KR(ret));
+  } else if (OB_UNLIKELY(meta_.micro_block_count_ < 0 ||
+                         meta_.micro_block_data_offset_ < 0 ||
+                         meta_.micro_block_index_offset_ < 0 ||
+                         meta_.micro_block_index_offset_ > buf_size_ - pos_ ||
+                         (static_cast<int64_t>(meta_.micro_block_count_) + 1) * static_cast<int64_t>(sizeof(ObMicroBlockIndex))
+                             > buf_size_ - pos_ - meta_.micro_block_index_offset_)) {
+    ret = OB_INVALID_DATA;
+    LOG_WARN("micro block index is out of buffer", KR(ret), K(meta_.micro_block_count_),
+        K(meta_.micro_block_data_offset_), K(meta_.micro_block_index_offset_), K(buf_size_), K(pos_));
   } else {
     micro_index_ = reinterpret_cast<const ObMicroBlockIndex *>(buf_ + pos_ + meta_.micro_block_index_offset_);
   }
@@ -121,6 +130,11 @@ int ObTableLoadBackupMacroBlockReader::get_next_micro_block(const ObMicroBlockDa
     if (OB_UNLIKELY(size <= (int64_t)sizeof(ObRecordHeaderV2))) {
       ret = OB_INVALID_ARGUMENT;
       LOG_WARN("invalid args", KR(ret), K(cur_block_idx_), K(size));
+    } else if (OB_UNLIKELY(micro_offset_ < 0 || micro_offset_ > buf_size_ - pos_ ||
+                           size > buf_size_ - pos_ - micro_offset_)) {
+      ret = OB_BUF_NOT_ENOUGH;
+      LOG_WARN("micro block is out of buffer", KR(ret), K(cur_block_idx_), K(micro_offset_), K(size),
+          K(buf_size_), K(pos_));
     } else if (OB_FAIL(ObRecordHeaderV2::check_record(buf_ + pos_ + micro_offset_, size))) {
       LOG_WARN("fail to check record", KR(ret));
     } else {

@@ -135,6 +135,13 @@ public:
       const int64_t row_cap,
       int64_t &null_count) const override;
 private:
+  // length of the string part stored in the cell, cell_len includes the cell header
+  OB_INLINE int64_t get_suffix_len(const ObStringPrefixCellHeader &cell_header, const int64_t cell_len) const
+  {
+    const int64_t data_len = cell_len - static_cast<int64_t>(sizeof(ObStringPrefixCellHeader));
+    return meta_header_->is_hex_packing() ? data_len * 2 - cell_header.get_odd() : data_len;
+  }
+private:
   const ObStringPrefixMetaHeader *meta_header_;
   const char *meta_data_;
 };

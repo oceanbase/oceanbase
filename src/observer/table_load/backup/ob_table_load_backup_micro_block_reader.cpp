@@ -24,6 +24,7 @@ ObMicroBlockReader::ObMicroBlockReader()
     block_header_(nullptr),
     data_begin_(nullptr),
     index_data_(nullptr),
+    row_data_size_(0),
     is_inited_(false)
 {
   allocator_.set_tenant_id(MTL_ID());
@@ -46,6 +47,7 @@ void ObMicroBlockReader::reset()
   block_header_ = nullptr;
   data_begin_ = nullptr;
   index_data_ = nullptr;
+  row_data_size_ = 0;
   is_inited_ = false;
   allocator_.reset();
 }
@@ -87,10 +89,26 @@ int ObMicroBlockReader::init(
       backup_version_ = backup_version;
       column_map_ = column_map;
       const char *buf = micro_block_data->get_buf();
+      const int64_t buf_size = micro_block_data->get_buf_size();
       block_header_ = reinterpret_cast<const ObMicroBlockHeader*>(buf);
-      data_begin_ = buf + block_header_->header_size_;
-      index_data_ = reinterpret_cast<const int32_t *>(buf + block_header_->row_index_offset_);
-      is_inited_ = true;
+      if (OB_UNLIKELY(buf_size < static_cast<int64_t>(sizeof(ObMicroBlockHeader)))) {
+        ret = OB_BUF_NOT_ENOUGH;
+        LOG_WARN("buf not enough for micro block header", KR(ret), K(buf_size));
+      } else if (OB_UNLIKELY(block_header_->header_size_ < 0 ||
+                             block_header_->header_size_ > buf_size ||
+                             block_header_->row_count_ < 0 ||
+                             block_header_->row_index_offset_ < 0 ||
+                             block_header_->row_index_offset_ > buf_size ||
+                             (static_cast<int64_t>(block_header_->row_count_) + 1) * static_cast<int64_t>(sizeof(int32_t))
+                                 > buf_size - block_header_->row_index_offset_)) {
+        ret = OB_INVALID_DATA;
+        LOG_WARN("invalid micro block header", KR(ret), K(buf_size), KPC(block_header_));
+      } else {
+        data_begin_ = buf + block_header_->header_size_;
+        index_data_ = reinterpret_cast<const int32_t *>(buf + block_header_->row_index_offset_);
+        row_data_size_ = buf_size - block_header_->header_size_;
+        is_inited_ = true;
+      }
     }
   }
   return ret;
@@ -107,6 +125,9 @@ int ObMicroBlockReader::get_row(const int64_t idx, ObNewRow &row)
     LOG_WARN("invalid argument", KR(ret), K(idx), K(block_header_->row_count_), K(row));
   } else if (idx == block_header_->row_count_) {
     ret = OB_ITER_END;
+  } else if (OB_UNLIKELY(index_data_[idx + 1] > row_data_size_)) {
+    ret = OB_INVALID_DATA;
+    LOG_WARN("row is out of micro block", KR(ret), K(idx), K(index_data_[idx]), K(index_data_[idx + 1]), K(row_data_size_));
   } else if (OB_FAIL(row_reader_->read_row(data_begin_, index_data_[idx + 1], index_data_[idx], backup_version_, column_map_, allocator_, row))) {
     LOG_WARN("row reader read row failed", KR(ret));
   }

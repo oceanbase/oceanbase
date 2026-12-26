@@ -200,12 +200,20 @@ int ObRawDecoder::locate_cell_data(const char *&cell_data, int64_t &cell_len,
       if (1 == micro_block_header.var_column_count_) {
         cell_data = var_data;
         cell_len = len - header.offset_;
+      } else if (OB_UNLIKELY(header.offset_ >= len
+          || header.length_ >= micro_block_header.var_column_count_
+          || (!col_header.is_last_var_field() && header.length_ + 1 >= micro_block_header.var_column_count_))) {
+        ret = common::OB_INVALID_DATA;
+        STORAGE_LOG(WARN, "invalid var column position", K(ret), K(len), K(header), K(col_header), K(micro_block_header));
       } else {
         int8_t col_idx_byte = *var_data;
         var_data += sizeof(col_idx_byte);
         ObIntegerArrayGenerator gen;
         if (OB_FAIL(gen.init(var_data, col_idx_byte))) {
           STORAGE_LOG(WARN, "init integer array generator failed", K(ret), K(header));
+        } else if (OB_UNLIKELY((micro_block_header.var_column_count_ - 1) * col_idx_byte > len - (var_data - data))) {
+          ret = common::OB_INVALID_DATA;
+          STORAGE_LOG(WARN, "var column index is out of row", K(ret), K(len), K(col_idx_byte), K(header), K(micro_block_header));
         } else {
           var_data += (micro_block_header.var_column_count_ - 1) * col_idx_byte;
           int64_t offset = 0;
@@ -219,6 +227,10 @@ int ObRawDecoder::locate_cell_data(const char *&cell_data, int64_t &cell_len,
           }
           cell_data = var_data + offset;
         }
+      }
+      if (OB_SUCC(ret) && OB_UNLIKELY(cell_len < 0 || cell_data < data || cell_len > len - (cell_data - data))) {
+        ret = common::OB_INVALID_DATA;
+        STORAGE_LOG(WARN, "cell is out of row", K(ret), KP(data), K(len), KP(cell_data), K(cell_len), K(header));
       }
     }
   }

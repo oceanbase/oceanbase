@@ -231,6 +231,9 @@ int ObDictDecoder::decode(ObColumnDecoderCtx &ctx, ObObj &cell, const int64_t ro
         LOG_WARN("failed to get bit packing value",
             K(ret), K(row_id), K_(*meta_header), K(ref));
       }
+    } else if (OB_UNLIKELY(meta_header_->row_ref_size_ > sizeof(ref))) {
+      ret = OB_INVALID_DATA;
+      LOG_WARN("invalid row ref size", K(ret), K(row_id), K_(*meta_header));
     } else {
       MEMCPY(&ref, col_data + row_id * meta_header_->row_ref_size_,
           meta_header_->row_ref_size_);
@@ -267,6 +270,10 @@ int ObDictDecoder::decode(ObObj &cell, const int64_t ref, const int64_t meta_len
     } else if (meta_header_->is_fix_length_dict()) {
       cell_data = meta_header_->payload_ + ref * meta_header_->data_size_;
       cell_len = meta_header_->data_size_;
+    } else if (OB_UNLIKELY(count > 1 && (meta_header_->index_byte_ > sizeof(uint64_t)
+        || nullptr == ObIntArrayFuncTable::instance(meta_header_->index_byte_).at_))) {
+      ret = OB_INVALID_DATA;
+      LOG_WARN("invalid dict index byte", K(ret), K_(*meta_header));
     } else {
       const ObIntArrayFuncTable &off_array = ObIntArrayFuncTable::instance(meta_header_->index_byte_);
       int64_t offset = 0;
@@ -487,6 +494,11 @@ int ObDictDecoder::batch_decode_dict(
           cell_datas[i] = dict_payload + data_offset;
           datums[i].pack_ = static_cast<uint32_t>(dict_data_size);
         }
+      }
+    } else if (0 == count) {
+      // empty dict, all refs are null
+      for (int64_t i = 0; i < row_cap; ++i) {
+        datums[i].set_null();
       }
     } else {
       const ObIntArrayFuncTable &off_array
@@ -1032,9 +1044,14 @@ int ObDictDecoder::load_data_to_obj_cell(
     case ObIntSC:
     case ObUIntSC: {
       load_obj.v_.uint64_ = 0;
-      MEMCPY(&load_obj.v_, cell_data, cell_len);
-      if (0 != integer_mask_ && (load_obj.v_.uint64_ & (integer_mask_ >> 1))) {
-        load_obj.v_.uint64_ |= integer_mask_;
+      if (OB_UNLIKELY(cell_len < 0 || cell_len > static_cast<int64_t>(sizeof(load_obj.v_.uint64_)))) {
+        ret = OB_INVALID_DATA;
+        LOG_WARN("invalid integer cell length", K(ret), K(cell_len));
+      } else {
+        MEMCPY(&load_obj.v_, cell_data, cell_len);
+        if (0 != integer_mask_ && (load_obj.v_.uint64_ & (integer_mask_ >> 1))) {
+          load_obj.v_.uint64_ |= integer_mask_;
+        }
       }
       break;
     }

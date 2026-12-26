@@ -708,9 +708,14 @@ OB_INLINE int ObBitMapMetaReader<StoreClass>::read_exc_cell(const char *buf,
   } else {
     const int64_t cell_len = meta->get_fix_data_size(len);
     cell.v_.uint64_ = 0;
-    MEMCPY(&cell.v_, buf + meta->data_offset_ + ref * cell_len, cell_len);
-    if (0 != integer_mask && (cell.v_.uint64_ & (integer_mask >> 1))) {
-      cell.v_.uint64_ |= integer_mask;
+    if (OB_UNLIKELY(cell_len < 0 || cell_len > static_cast<int64_t>(sizeof(cell.v_.uint64_)))) {
+      ret = common::OB_INVALID_DATA;
+      STORAGE_LOG(WARN, "invalid integer cell length", K(ret), K(cell_len), K(ref), K(*meta));
+    } else {
+      MEMCPY(&cell.v_, buf + meta->data_offset_ + ref * cell_len, cell_len);
+      if (0 != integer_mask && (cell.v_.uint64_ & (integer_mask >> 1))) {
+        cell.v_.uint64_ |= integer_mask;
+      }
     }
   }
   return ret;

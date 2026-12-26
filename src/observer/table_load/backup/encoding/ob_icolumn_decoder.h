@@ -250,8 +250,13 @@ OB_INLINE int ObIColumnDecoder::locate_row_data(
   } else {
     if (col_ctx.micro_block_header_->store_row_header_) {
       const int row_header_size = ObRowHeaderV2::get_serialized_size();
-      row_data += row_header_size;
-      row_len -= row_header_size;
+      if (OB_UNLIKELY(row_len < row_header_size)) {
+        ret = OB_INVALID_DATA;
+        STORAGE_LOG(WARN, "row is too short", K(ret), K(row_id), K(row_len), K(row_header_size));
+      } else {
+        row_data += row_header_size;
+        row_len -= row_header_size;
+      }
     }
   }
   return ret;

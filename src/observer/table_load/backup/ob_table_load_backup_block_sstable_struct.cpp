@@ -5,6 +5,7 @@
 
 #define USING_LOG_PREFIX SERVER
 #include "observer/table_load/backup/ob_table_load_backup_block_sstable_struct.h"
+#include "observer/table_load/backup/ob_table_load_backup_column_map_v1.h"
 #include "observer/table_load/backup/ob_table_load_backup_flat_row_reader_v1.h"
 #include "observer/table_load/backup/ob_table_load_backup_table.h"
 #include "storage/blocksstable/ob_data_buffer.h"
@@ -336,6 +337,9 @@ int ObMacroBlockCommonHeader::deserialize(
   if (OB_UNLIKELY(nullptr == buf || data_len <= 0 || pos < 0)) {
     ret = OB_INVALID_ARGUMENT;
     LOG_WARN("invalid args", KR(ret), KP(buf), K(data_len), K(pos));
+  } else if (OB_UNLIKELY(data_len - pos < get_serialize_size())) {
+    ret = OB_BUF_NOT_ENOUGH;
+    LOG_WARN("buf not enough for common header", KR(ret), K(data_len), K(pos), K(get_serialize_size()));
   } else {
     const ObMacroBlockCommonHeader *ptr = reinterpret_cast<const ObMacroBlockCommonHeader*>(buf + pos);
     header_size_ = ptr->header_size_;
@@ -531,7 +535,12 @@ int ObMacroBlockMeta::deserialize(const char *buf, int64_t data_len, int64_t &po
 
     if (OB_SUCC(ret)) {
       // deserialize rowkey;
-      if (OB_FAIL(read_compact_rowkey(ObTableLoadBackupVersion::V_1_4, buffer_reader, column_type_array_, endkey_, rowkey_column_number_))) {
+      if (OB_UNLIKELY(rowkey_column_number_ <= 0 ||
+                      rowkey_column_number_ > column_number_ ||
+                      rowkey_column_number_ > ObColumnMapV1::OB_TABLE_LOAD_PRE_ROW_MAX_COLUMNS_COUNT)) {
+        ret = OB_INVALID_DATA;
+        LOG_WARN("invalid rowkey column number", KR(ret), K_(rowkey_column_number), K_(column_number));
+      } else if (OB_FAIL(read_compact_rowkey(ObTableLoadBackupVersion::V_1_4, buffer_reader, column_type_array_, endkey_, rowkey_column_number_))) {
         LOG_WARN("read compact rowkey failed", KR(ret));
       }
     }
@@ -734,7 +743,12 @@ int ObMacroBlockMetaV2::deserialize(const char *buf, int64_t data_len, int64_t &
 
     if (OB_SUCC(ret) && is_normal_data_block()) {
       // deserialize rowkey;
-      if (OB_FAIL(read_compact_rowkey(ObTableLoadBackupVersion::V_2_X_LOG, buffer_reader, column_type_array_, endkey_, rowkey_column_number_))) {
+      if (OB_UNLIKELY(rowkey_column_number_ <= 0 ||
+                      rowkey_column_number_ > column_number_ ||
+                      rowkey_column_number_ > OB_MAX_ROWKEY_COLUMN_NUMBER)) {
+        ret = OB_INVALID_DATA;
+        LOG_WARN("invalid rowkey column number", K(ret), K_(rowkey_column_number), K_(column_number));
+      } else if (OB_FAIL(read_compact_rowkey(ObTableLoadBackupVersion::V_2_X_LOG, buffer_reader, column_type_array_, endkey_, rowkey_column_number_))) {
         LOG_WARN("read compact rowkey failed.", K(ret));
       }
     }
@@ -1105,7 +1119,10 @@ int ObMacroBlockMetaV3::deserialize(const char *buf, int64_t data_len, int64_t &
     if (OB_SUCC(ret) && is_normal_data_block()) {
       // deserialize rowkey;
       ObRowkey rowkey(endkey_, rowkey_column_number_);
-      if (OB_FAIL(buffer_reader.read(rowkey))) {
+      if (OB_UNLIKELY(rowkey_column_number_ <= 0 || rowkey_column_number_ > OB_MAX_ROWKEY_COLUMN_NUMBER)) {
+        ret = OB_INVALID_DATA;
+        LOG_WARN("invalid rowkey column number", KR(ret), K_(rowkey_column_number));
+      } else if (OB_FAIL(buffer_reader.read(rowkey))) {
         LOG_WARN("fail to read rowkey", KR(ret));
       }
     }
@@ -1668,9 +1685,10 @@ int64_t ObRecordHeaderV3::get_serialize_size() const
 int ObRecordHeaderV3::deserialize(const char *buf, int64_t buf_len, int64_t &pos)
 {
   int ret = OB_SUCCESS;
-  if (OB_UNLIKELY(nullptr == buf || buf_len < 8)) {
+  if (OB_UNLIKELY(nullptr == buf || pos < 0 ||
+                  buf_len - pos < static_cast<int64_t>(sizeof(ObRecordCommonHeader)))) {
     ret = OB_INVALID_ARGUMENT;
-    LOG_WARN("invalid arguments", KR(ret), KP(buf), K(buf_len));
+    LOG_WARN("invalid arguments", KR(ret), KP(buf), K(buf_len), K(pos));
   } else {
     int64_t pos_orig = pos;
     const ObRecordCommonHeader *common_header = reinterpret_cast<const ObRecordCommonHeader *>(buf);
@@ -1686,16 +1704,28 @@ int ObRecordHeaderV3::deserialize(const char *buf, int64_t buf_len, int64_t &pos
     data_checksum_ = common_header->data_checksum_;
     pos += sizeof(ObRecordCommonHeader);
     if (RECORD_HEADER_VERSION_V3 == version_) {
-      const int64_t *column_checksums = nullptr;
-      MEMCPY(&data_encoding_length_, buf + pos, sizeof(data_encoding_length_));
-      pos += sizeof(data_encoding_length_);
-      MEMCPY(&row_count_, buf + pos, sizeof(row_count_));
-      pos += sizeof(row_count_);
-      MEMCPY(&column_cnt_, buf + pos, sizeof(column_cnt_));
-      pos += sizeof(column_cnt_);
-      column_checksums = reinterpret_cast<const int64_t *>(buf + pos);
-      column_checksums_ = const_cast<int64_t *>(column_checksums);
-      pos += column_cnt_ * sizeof(int64_t);
+      const int64_t remain_len = buf_len - pos_orig;
+      // get_serialize_size(version, 0) is the size of all fields before the column checksum array
+      if (OB_UNLIKELY(remain_len < get_serialize_size(RECORD_HEADER_VERSION_V3, 0))) {
+        ret = OB_BUF_NOT_ENOUGH;
+        LOG_WARN("buffer not enough for record header", KR(ret), K(buf_len), K(pos_orig));
+      } else {
+        const int64_t *column_checksums = nullptr;
+        MEMCPY(&data_encoding_length_, buf + pos, sizeof(data_encoding_length_));
+        pos += sizeof(data_encoding_length_);
+        MEMCPY(&row_count_, buf + pos, sizeof(row_count_));
+        pos += sizeof(row_count_);
+        MEMCPY(&column_cnt_, buf + pos, sizeof(column_cnt_));
+        pos += sizeof(column_cnt_);
+        if (OB_UNLIKELY(remain_len < get_serialize_size(RECORD_HEADER_VERSION_V3, column_cnt_))) {
+          ret = OB_BUF_NOT_ENOUGH;
+          LOG_WARN("buffer not enough for column checksums", KR(ret), K(buf_len), K(pos_orig), K(column_cnt_));
+        } else {
+          column_checksums = reinterpret_cast<const int64_t *>(buf + pos);
+          column_checksums_ = const_cast<int64_t *>(column_checksums);
+          pos += column_cnt_ * sizeof(int64_t);
+        }
+      }
     }
     pos += pos_orig;
   }

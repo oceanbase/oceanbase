@@ -150,7 +150,7 @@ int ObTableLoadPhysicalBackupTable::check_support_for_tenant()
         line = file_content;
         file_content.reset();
       } else {
-        buf[file_content.ptr() - buf - 1] = '\0';
+        file_buf[file_content.ptr() - file_buf - 1] = '\0';
       }
       if (OB_ISNULL(match_ptr = strstr(line.ptr(), pattern.ptr()))) {
         // do nothing

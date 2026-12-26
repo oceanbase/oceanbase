@@ -142,8 +142,14 @@ OB_INLINE int ObIntegerBaseDiffDecoder::init(const common::ObObjMeta &obj_meta,
     if (ObIntSC != sc && ObUIntSC != sc) {
       ret = common::OB_INNER_STAT_ERROR;
       STORAGE_LOG(WARN, "not supported store class", K(ret), K(obj_meta), K(sc));
+    } else if (FALSE_IT(meta += column_header.offset_)) {
+    } else if (OB_UNLIKELY(reinterpret_cast<const ObIntegerBaseDiffHeader *>(meta)->length_
+        > (column_header.is_bit_packing() ? sizeof(uint64_t) * CHAR_BIT : sizeof(uint64_t)))) {
+      // length_ is in bits if bit packing is used, otherwise in bytes
+      ret = common::OB_INVALID_DATA;
+      STORAGE_LOG(WARN, "invalid delta length", K(ret), K(column_header),
+          "header", *reinterpret_cast<const ObIntegerBaseDiffHeader *>(meta));
     } else {
-      meta += column_header.offset_;
       header_ = reinterpret_cast<const ObIntegerBaseDiffHeader *>(meta);
       base_ = 0;
       MEMCPY(&base_, meta + sizeof(*header_), store_size);
