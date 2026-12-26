@@ -1964,12 +1964,10 @@ int ObChangeExternalStorageDestExecutor::execute(ObExecContext &ctx, ObChangeExt
     LOG_WARN("get svr rpc proxy failed", K(task_exec_ctx));
   } else {
     const ObAdminSetConfigArg &rpc_arg = stmt.get_rpc_arg();
-    ObCStringHelper helper;
-    const char *rpc_arg_cstr = helper.convert(rpc_arg);
     if (OB_FAIL(svr_rpc->change_external_storage_dest(rpc_arg))) {
-      LOG_WARN("change external storage dest rpc failed", K(ret), KS(rpc_arg_cstr));
+      LOG_WARN("change external storage dest rpc failed", K(ret));
     } else {
-      LOG_INFO("change external storage dest rpc", KS(rpc_arg_cstr));
+      LOG_INFO("change external storage dest rpc");
     }
   }
 

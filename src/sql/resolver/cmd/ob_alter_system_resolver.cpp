@@ -3407,7 +3407,7 @@ int ObChangeExternalStorageDestResolver::resolve(const ParseNode &parse_tree)
             }
           }
           if (FAILEDx(stmt->get_rpc_arg().items_.push_back(item))) {
-            LOG_WARN("add config item failed", K(ret), K(item));
+            LOG_WARN("add config item failed", K(ret), "name", item.name_);
           }
         }
       }

@@ -1197,7 +1197,7 @@ int ObChangeExternalStorageDestMgr::set_authorization(const common::ObString &ac
     ret = OB_INVALID_ARGUMENT;
     LOG_WARN("access_info is empty", K(ret));
   } else if (OB_FAIL(ObBackupDestAttributeParser::parse_access_info(access_info, access_info_option))) {
-    LOG_WARN("failed to parse access_info", K(ret), K(access_info));
+    LOG_WARN("failed to parse access_info", K(ret));
   } else if (OB_FAIL(update_and_validate_authorization(
                     access_info_option.access_id_, access_info_option.access_key_))) {
     LOG_WARN("failed to reset access id and access key", K(ret), K(access_info_option));

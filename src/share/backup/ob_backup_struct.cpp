@@ -5296,7 +5296,7 @@ int ObBackupDestAttributeParser::parse_access_info(const ObString &str, ObBackup
     LOG_WARN("input str is empty", KR(ret));
   } else if (OB_UNLIKELY(str.length() >= OB_MAX_BACKUP_STORAGE_INFO_LENGTH)) {
     ret = OB_SIZE_OVERFLOW;
-    OB_LOG(WARN, "the str too long", "len", str.length(), K(str), KR(ret));
+    OB_LOG(WARN, "the str too long", "len", str.length(), KR(ret));
   } else {
     char tmp[OB_MAX_BACKUP_STORAGE_INFO_LENGTH] = { 0 };
     char *token = nullptr;
@@ -5312,11 +5312,11 @@ int ObBackupDestAttributeParser::parse_access_info(const ObString &str, ObBackup
         break;
       } else if (0 == strncmp(ACCESS_ID, token, strlen(ACCESS_ID))) {
         if (OB_FAIL(set_access_info_(ACCESS_ID, token, access_info.access_id_, OB_MAX_BACKUP_ACCESSID_LENGTH))) {
-          LOG_WARN("fail to set access id", KR(ret), K(token));
+          LOG_WARN("fail to set access id", KR(ret));
         }
       } else if (0 == strncmp(ACCESS_KEY, token, strlen(ACCESS_KEY))) {
         if (OB_FAIL(set_access_info_(ACCESS_KEY, token, access_info.access_key_, OB_MAX_BACKUP_ACCESSKEY_LENGTH))) {
-          LOG_WARN("fail to set access key", KR(ret), KS(token));
+          LOG_WARN("fail to set access key", KR(ret));
         }
       } else {
         ret = OB_INVALID_ARGUMENT;
@@ -5339,10 +5339,10 @@ int ObBackupDestAttributeParser::set_access_info_(const char *prefix, const char
   } else if (FALSE_IT(token_len = STRLEN(token))) {
   } else if (OB_UNLIKELY(prefix_len <= 0 || token_len <= 0)) {
     ret = OB_INVALID_ARGUMENT;
-    LOG_WARN("prefix or token is empty", KR(ret), K(prefix), K(token));
+    LOG_WARN("prefix or token is empty", KR(ret), K(prefix));
   } else if (0 != strncmp(prefix, token, prefix_len)) { // prefix not matches
     ret = OB_INVALID_ARGUMENT;
-    LOG_WARN("prefix does not match", KR(ret), K(prefix), K(token));
+    LOG_WARN("prefix does not match", KR(ret), K(prefix));
   } else {
     const int64_t require_len = token_len - prefix_len + 1;
     if (OB_UNLIKELY(require_len > output_len)) {
