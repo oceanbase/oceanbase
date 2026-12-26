@@ -26,8 +26,15 @@ int ObMPSetOption::deserialize()
     LOG_WARN("invalid packet", K(ret), K_(req), K(req_->get_type()));
   } else {
     const ObMySQLRawPacket &pkt = reinterpret_cast<const ObMySQLRawPacket&>(req_->get_packet());
-    char *buf = const_cast<char *>(pkt.get_cdata());
-    ObMySQLUtil::get_uint2(buf, set_opt_);
+    if (OB_UNLIKELY(pkt.get_clen() < 1 + sizeof(uint16_t))) { // command(1) + option(2)
+      ret = OB_INVALID_ARGUMENT;
+      LOG_WARN("packet is too short", K(ret), K(pkt.get_clen()));
+      // process() is skipped when deserialize fails, so tell the client here
+      send_error_packet(ret, NULL);
+    } else {
+      char *buf = const_cast<char *>(pkt.get_cdata());
+      ObMySQLUtil::get_uint2(buf, set_opt_);
+    }
   }
   return ret;
 }
