@@ -84,7 +84,7 @@ int ObExprSubstr::calc_result_length(ObExprResType *types_array,
           res_len = min(substr_len, mb_len - start_pos);
           int64_t offset = ObCharset::charpos(cs_type, str_text.ptr(), str_text.length(), start_pos);
           res_len = ObCharset::charpos(cs_type, str_text.ptr() + offset,
-                                      (offset == 0) ? str_text.length() : str_text.length() - offset + 1, res_len);
+                                      str_text.length() - offset, res_len);
         }
       } else {
         int64_t mbmaxlen = 0;

@@ -433,7 +433,7 @@ static void ob_hash_sort_latin1_de(const struct ObCharsetInfo *cs,
     for (int i = 0; i < length && j < HASH_BUFFER_LENGTH; i++, key++) {
       unsigned X = (unsigned)combo2map[(unsigned)*key];
       data[j++] = combo1map[(unsigned int) *key];
-      if (X) {
+      if (X && j < HASH_BUFFER_LENGTH) {
         data[j++] = X;
       }
     }

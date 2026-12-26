@@ -187,7 +187,8 @@ int ObExprUncompress::eval_uncompress(const ObExpr &expr, ObEvalCtx &ctx, ObDatu
         if (OB_FAIL(output_result.get_reserved_buffer(buf, buf_size))) {
           LOG_WARN("stringtext result reserve buffer failed");
         } else if (OB_UNLIKELY(Z_OK != uncompress(reinterpret_cast<unsigned char*>(buf), &orig_len,
-            reinterpret_cast<const unsigned char*>(str_val.ptr() + COMPRESS_HEADER_LEN), str_val.length()))) {
+            reinterpret_cast<const unsigned char*>(str_val.ptr() + COMPRESS_HEADER_LEN),
+            str_val.length() - COMPRESS_HEADER_LEN))) {
           expr_datum.set_null();
           LOG_USER_WARN(OB_ERR_ZLIB_DATA);
         } else if (OB_FAIL(output_result.lseek(orig_len, 0))) {

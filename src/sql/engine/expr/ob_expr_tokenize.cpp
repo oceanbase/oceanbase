@@ -198,7 +198,7 @@ int ObExprTokenize::TokenizeParam::parse_json_param(const ObIJsonBase *obj, cons
     LOG_WARN("Unsupported parameter", K(ret), K(str));
     ret = OB_INVALID_ARGUMENT;
     ObSqlString message;
-    message.append_fmt("config: %s", str.ptr());
+    message.append_fmt("config: %.*s", str.length(), str.ptr());
     LOG_USER_ERROR(OB_INVALID_ARGUMENT, message.ptr());
   }
   return ret;

@@ -874,6 +874,9 @@ int ObGeoTypeUtil::get_header_info_from_wkb(const ObString &wkb, ObGeoWkbHeader 
       if (GET_GEO_VERSION(version) != GEO_VESION_1) {
         ret = OB_ERR_GIS_INVALID_DATA;
         LOG_WARN("invalid wkb version", K(version));
+      } else if (wkb.length() < WKB_OFFSET + WKB_GEO_BO_SIZE + WKB_GEO_TYPE_SIZE) {
+        ret = OB_ERR_GIS_INVALID_DATA;
+        LOG_WARN("invalid wkb length", K(ret), K(wkb.length()));
       } else {
         offset +=  WKB_VERSION_SIZE;
         header.ver_ = GET_GEO_VERSION(version);
@@ -1024,6 +1027,9 @@ int ObGeoTypeUtil::get_wkb_from_swkb(const ObString &swkb, ObString &wkb, uint32
         // adapt mysql
         ret = OB_ERR_GIS_INVALID_DATA;
         LOG_WARN("invalid swkb version", K(version));
+      } else if (swkb.length() < WKB_OFFSET + WKB_GEO_BO_SIZE + WKB_GEO_TYPE_SIZE) {
+        ret = OB_ERR_GIS_INVALID_DATA;
+        LOG_WARN("invalid swkb length", K(ret), K(swkb.length()));
       } else {
         offset = WKB_GEO_SRID_SIZE + WKB_VERSION_SIZE;
       }

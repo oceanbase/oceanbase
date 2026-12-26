@@ -111,6 +111,22 @@ TEST_F(TestGeoCommon, test_check_geo_type)
   ASSERT_EQ(OB_SUCCESS, ObGeoTypeUtil::check_geo_type(ObGeoType::POINT, wkb));
 }
 
+TEST_F(TestGeoCommon, test_versioned_wkb_header_length)
+{
+  // [srid][version][bo][type], the last byte of the type is cut off in the short case
+  const char data[] = {0, 0, 0, 0, static_cast<char>(ENCODE_GEO_VERSION(GEO_VESION_1)), 1, 1, 0, 0, 0};
+  ObString full_header(sizeof(data), data);
+  ObString short_header(sizeof(data) - 1, data);
+  ObGeoType type = ObGeoType::GEOTYPEMAX;
+  ObString wkb;
+  uint32_t offset = 0;
+  ASSERT_EQ(OB_SUCCESS, ObGeoTypeUtil::get_type_from_wkb(full_header, type));
+  ASSERT_EQ(ObGeoType::POINT, type);
+  ASSERT_EQ(OB_SUCCESS, ObGeoTypeUtil::get_wkb_from_swkb(full_header, wkb, offset));
+  ASSERT_EQ(OB_ERR_GIS_INVALID_DATA, ObGeoTypeUtil::get_type_from_wkb(short_header, type));
+  ASSERT_EQ(OB_ERR_GIS_INVALID_DATA, ObGeoTypeUtil::get_wkb_from_swkb(short_header, wkb, offset));
+}
+
 TEST_F(TestGeoCommon, test_wkb_byte_order_util)
 {
   ObArenaAllocator allocator(ObModIds::TEST);

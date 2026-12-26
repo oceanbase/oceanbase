@@ -578,7 +578,8 @@ int ObDFMUtil::validate_literal_elem(const ObDFMElem &elem, const ObString &form
     ret = OB_ERR_UNEXPECTED;
     LOG_WARN("literal not start with double quote", K(ret), K(format), K(elem));
   } else {
-    bool end_with_double_quote = '"' == format_ptr[start + len - 1];
+    // a lone '"' at the end of the format is an opening quote only
+    bool end_with_double_quote = len > 1 && '"' == format_ptr[start + len - 1];
     int64_t literal_len = len - 1 - (end_with_double_quote ? 1 : 0);
     literal.assign_ptr(format.ptr() + start + 1, literal_len);
   }

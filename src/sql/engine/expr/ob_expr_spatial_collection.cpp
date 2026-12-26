@@ -149,6 +149,10 @@ int ObExprSpatialCollection::calc_linestring(const ObString &wkb_point,
     ret = OB_INVALID_ARGUMENT;
     LOG_USER_ERROR(OB_INVALID_ARGUMENT, get_func_name());
     LOG_WARN("unexpected sub geo type", K(ret), K(wkb_type));
+  } else if (OB_UNLIKELY(wkb_point.length() < WKB_INNER_POINT + WKB_POINT_DATA_SIZE)) {
+    ret = OB_ERR_GIS_INVALID_DATA;
+    LOG_USER_ERROR(OB_ERR_GIS_INVALID_DATA, get_func_name());
+    LOG_WARN("invalid point data length", K(ret), K(wkb_point.length()));
   } else if (OB_FAIL(res_wkb_buf.append(data, WKB_POINT_DATA_SIZE))) {
     LOG_WARN("fail to append arg cnt to res wkb buf", K(ret), K(wkb_point));
   }
@@ -198,7 +202,7 @@ int ObExprSpatialCollection::calc_polygon(const ObString wkb_linestring,
   } else {
     ObGeoWkbByteOrder bo = ObGeoWkbByteOrder::LittleEndian;
     const char *data = wkb_linestring.ptr() + WKB_DATA_OFFSET + WKB_GEO_TYPE_SIZE;
-    int64_t len = wkb_linestring.length() - WKB_DATA_OFFSET - WKB_GEO_TYPE_SIZE;
+    int64_t len = static_cast<int64_t>(wkb_linestring.length()) - WKB_DATA_OFFSET - WKB_GEO_TYPE_SIZE;
     const char *org_data = data;
     if (ObGeoTypeUtil::get_bo_from_wkb(wkb_linestring, bo)) {
       LOG_WARN("fail to get byte order", K(ret), K(wkb_linestring));
@@ -210,7 +214,7 @@ int ObExprSpatialCollection::calc_polygon(const ObString wkb_linestring,
       data += WKB_GEO_ELEMENT_NUM_SIZE;
       // A ring must have at least 4 points.
       if (point_num < POLYGON_RING_POINT_NUM_AT_LEAST
-          || len != WKB_GEO_ELEMENT_NUM_SIZE + point_num * WKB_POINT_DATA_SIZE) {
+          || len != WKB_GEO_ELEMENT_NUM_SIZE + static_cast<int64_t>(point_num) * WKB_POINT_DATA_SIZE) {
         ret = OB_ERR_GIS_INVALID_DATA;
         LOG_USER_ERROR(OB_ERR_GIS_INVALID_DATA, get_func_name());
       } else {
