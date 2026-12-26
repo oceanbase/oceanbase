@@ -453,9 +453,12 @@ int ObVecIdxFreezeTask::refresh_adaptor(ObPluginVectorIndexAdapterGuard &adpt_gu
   common::ObNewRowIterator *snap_data_iter = nullptr;
   ObTableScanIterator *table_scan_iter = nullptr;
   blocksstable::ObDatumRow *datum_row = nullptr;
+  ObPluginVectorIndexAdapterGuard new_adpt_guard;
   ObPluginVectorIndexAdaptor* new_adapter = nullptr;
   if (OB_FAIL(create_new_adapter(vector_index_service, adpt_guard, new_adapter))) {
     LOG_WARN("fail to get or create new adapter", K(ret), K(ctx_));
+  } else if (OB_FAIL(new_adpt_guard.set_adapter(new_adapter))) { // inc_ref + 1
+    LOG_WARN("fail to set new adpater to guard", K(ret));
   } else if (OB_FAIL(get_current_scn(current_scn))) {
     LOG_WARN("fail to get scn", KR(ret));
   } else if (OB_FAIL(ObPluginVectorIndexUtils::read_local_tablet(const_cast<ObLSID&>(ls_id),
@@ -532,7 +535,8 @@ int ObVecIdxFreezeTask::refresh_adaptor(ObPluginVectorIndexAdapterGuard &adpt_gu
     ret = tmp_ret == OB_SUCCESS ? ret : tmp_ret;
   }
 
-  if (OB_FAIL(ret) && OB_NOT_NULL(new_adapter)) {
+  // if guard is valid, new adapter may be referenced by adapter map already, let the guard release it
+  if (OB_FAIL(ret) && OB_NOT_NULL(new_adapter) && !new_adpt_guard.is_valid()) {
     LOG_INFO("release new adapter memory in failure", K(ret));
     new_adapter->~ObPluginVectorIndexAdaptor();
     vector_index_service->get_adaptor_allocator().free(new_adapter);
