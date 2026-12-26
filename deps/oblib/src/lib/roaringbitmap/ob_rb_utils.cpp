@@ -264,8 +264,13 @@ int ObRbUtils::get_cardinality(ObIAllocator &allocator, const ObString &rb_bin, 
   } else if (bin_type == ObRbBinType::SINGLE_32 || bin_type == ObRbBinType::SINGLE_64) {
     cardinality = 1;
   } else if (bin_type == ObRbBinType::SET_32 || bin_type == ObRbBinType::SET_64) {
-    uint8_t value_count = static_cast<uint8_t>(*(rb_bin.ptr() + offset));
-    cardinality =  static_cast<uint64_t>(value_count);
+    if (rb_bin.length() < offset + RB_VALUE_COUNT_SIZE) {
+      ret = OB_INVALID_ARGUMENT;
+      LOG_WARN("invalid roaringbitmap binary length", K(ret), K(rb_bin.length()), K(bin_type));
+    } else {
+      uint8_t value_count = static_cast<uint8_t>(*(rb_bin.ptr() + offset));
+      cardinality =  static_cast<uint64_t>(value_count);
+    }
   } else if (bin_type == ObRbBinType::BITMAP_32) {
     ObString binary_str;
     binary_str.assign_ptr(rb_bin.ptr() + offset, rb_bin.length() - offset);

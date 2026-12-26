@@ -6,6 +6,7 @@
 #define USING_LOG_PREFIX LIB
 #include "ob_roaringbitmap.h"
 #include "ob_rb_bin.h"
+#include "ob_rb_utils.h"
 
 namespace oceanbase {
 namespace common {
@@ -558,6 +559,9 @@ int ObRoaringBitmap::deserialize(const ObString &rb_bin, bool need_validate)
   if (rb_bin.empty()) {
     ret = OB_INVALID_ARGUMENT;
     LOG_WARN("rb_bin is empty", K(ret));
+  // Native roaringbitmap values can reach here without upstream validation.
+  } else if (OB_FAIL(ObRbUtils::check_binary(rb_bin))) {
+    LOG_WARN("invalid roaringbitmap binary string", K(ret));
   } else {
     uint32_t offset = RB_VERSION_SIZE + RB_BIN_TYPE_SIZE;
     version_ = *(rb_bin.ptr());
