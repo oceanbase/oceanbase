@@ -295,11 +295,14 @@ int ObSrvMySQLXlator::translate(rpc::ObRequest &req, ObReqProcessor *&processor)
             break;
         }
         if (OB_SUCC(ret) && pkt.get_cmd() == obmysql::COM_FIELD_LIST) {
-          if (OB_ISNULL(static_cast<ObMPQuery *>(processor))) {
+          ObMPQuery *query_processor = NULL;
+          if (OB_ISNULL(processor)) {
             ret = OB_ERR_UNEXPECTED;
-            LOG_WARN("get unexpected null", K(static_cast<ObMPQuery *>(processor)));
+            LOG_WARN("get unexpected null", K(ret), KP(processor));
+          } else if (OB_NOT_NULL(query_processor = dynamic_cast<ObMPQuery *>(processor))) {
+            query_processor->set_is_com_filed_list();
           } else {
-            static_cast<ObMPQuery *>(processor)->set_is_com_filed_list();
+            // ObMPDefault is used for proxy which does not support COM_FIELD_LIST, do nothing
           }
         }
       }
