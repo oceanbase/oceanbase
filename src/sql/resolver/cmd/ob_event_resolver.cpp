@@ -513,9 +513,14 @@ int ObEventResolver::get_event_time_node_value(const ParseNode *parse_node, int6
     ret = OB_INVALID_ARGUMENT;
     LOG_WARN("time node is null", K(ret));
   } else if (T_VARCHAR == parse_node->type_) {
-    if(OB_FAIL(sql.assign_fmt("select TIME_TO_USEC (\'%.*s\') as time",  /* 如果输入为纯字符串, SQL 解析会删去 ' 号 需补回去 */
-                                                                        (int)parse_node->str_len_,
-                                                                        parse_node->str_value_))) {
+    ObCStringHelper helper;
+    const ObString time_str(parse_node->str_len_, parse_node->str_value_);
+    const char *escaped_time_str = helper.convert(ObHexEscapeSqlStr(time_str, false, false));
+    if (OB_ISNULL(escaped_time_str)) {
+      ret = OB_ALLOCATE_MEMORY_FAILED;
+      LOG_WARN("failed to escape event time", K(ret));
+    } else if (OB_FAIL(sql.assign_fmt("select TIME_TO_USEC (\'%s\') as time",  /* 如果输入为纯字符串, SQL 解析会删去 ' 号 需补回去 */
+                                      escaped_time_str))) {
      LOG_WARN("time node is not vaild", K(ret));
     }
   } else if (OB_FAIL(sql.assign_fmt("select TIME_TO_USEC (%.*s) as time", (int)parse_node->str_len_, parse_node->str_value_))) {
