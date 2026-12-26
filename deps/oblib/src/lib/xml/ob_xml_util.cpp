@@ -1396,6 +1396,10 @@ int ObXmlUtil::ns_to_extend(ObMulModeMemCtx* mem_ctx,
     ret = element_ns.init();
     ObArray<ObXmlAttribute> ns_vec;
     common::hash::ObHashMap<ObString, ObString>::iterator ns_map_iter;
+    // element_ns keeps pointers to the items of ns_vec, so ns_vec must not be reallocated below
+    if (OB_SUCC(ret) && OB_FAIL(ns_vec.reserve(ns_map.size()))) {
+      LOG_WARN("fail to reserve ns vector", K(ret), K(ns_map.size()));
+    }
     for (ns_map_iter = ns_map.begin(); OB_SUCC(ret) && ns_map_iter != ns_map.end(); ns_map_iter++) {
       ObXmlAttribute ns_node(ObMulModeNodeType::M_NAMESPACE, mem_ctx);
       ObString key;
