@@ -140,7 +140,11 @@ int ObVecIdxFreezeTaskExecutor::load_task(uint64_t &task_trace_base_num)
           }
         }
         if (OB_FAIL(ret) || !inc_new_task) { // release memory when fail
-          if (OB_NOT_NULL(task_ctx)) {
+          int tmp_ret = OB_SUCCESS;
+          if (inc_new_task && OB_TMP_FAIL(index_ls_mgr->get_async_task_opt().del_task_ctx(tablet_id))) {
+            // task_ctx is still referenced by task ctx map, can not free it
+            LOG_WARN("fail to delete task ctx from map", K(ret), K(tmp_ret), K(tablet_id));
+          } else if (OB_NOT_NULL(task_ctx)) {
             task_ctx->~ObVecIndexAsyncTaskCtx();
             allocator->free(task_ctx); // arena need free
             task_ctx = nullptr;
@@ -449,9 +453,12 @@ int ObVecIdxFreezeTask::refresh_adaptor(ObPluginVectorIndexAdapterGuard &adpt_gu
   common::ObNewRowIterator *snap_data_iter = nullptr;
   ObTableScanIterator *table_scan_iter = nullptr;
   blocksstable::ObDatumRow *datum_row = nullptr;
+  ObPluginVectorIndexAdapterGuard new_adpt_guard;
   ObPluginVectorIndexAdaptor* new_adapter = nullptr;
   if (OB_FAIL(create_new_adapter(vector_index_service, adpt_guard, new_adapter))) {
     LOG_WARN("fail to get or create new adapter", K(ret), K(ctx_));
+  } else if (OB_FAIL(new_adpt_guard.set_adapter(new_adapter))) { // inc_ref + 1
+    LOG_WARN("fail to set new adpater to guard", K(ret));
   } else if (OB_FAIL(get_current_scn(current_scn))) {
     LOG_WARN("fail to get scn", KR(ret));
   } else if (OB_FAIL(ObPluginVectorIndexUtils::read_local_tablet(const_cast<ObLSID&>(ls_id),
@@ -528,7 +535,8 @@ int ObVecIdxFreezeTask::refresh_adaptor(ObPluginVectorIndexAdapterGuard &adpt_gu
     ret = tmp_ret == OB_SUCCESS ? ret : tmp_ret;
   }
 
-  if (OB_FAIL(ret) && OB_NOT_NULL(new_adapter)) {
+  // if guard is valid, new adapter may be referenced by adapter map already, let the guard release it
+  if (OB_FAIL(ret) && OB_NOT_NULL(new_adapter) && !new_adpt_guard.is_valid()) {
     LOG_INFO("release new adapter memory in failure", K(ret));
     new_adapter->~ObPluginVectorIndexAdaptor();
     vector_index_service->get_adaptor_allocator().free(new_adapter);

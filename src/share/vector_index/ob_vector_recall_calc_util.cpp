@@ -548,8 +548,8 @@ int sql::ObVectorRecallCalcUtil::build_pk_select_sql(
             after_select[0] == '/' && after_select[1] == '*' && after_select[2] == '+') {
           const char *hint_start = after_select;
           // Find the end of hint */
-          const char *hint_end = strstr(hint_start, "*/");
-          if (OB_NOT_NULL(hint_end) && hint_end < from_pos) {
+          const char *hint_end = static_cast<const char *>(memmem(hint_start, from_pos - hint_start, "*/", 2));
+          if (OB_NOT_NULL(hint_end)) {
             hint_end += 2; // include */
             user_hint.assign_ptr(hint_start, static_cast<int32_t>(hint_end - hint_start));
           }

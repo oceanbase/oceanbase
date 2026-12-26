@@ -1721,6 +1721,7 @@ int ObPluginVectorIndexMgr::replace_with_full_partial_adapter(ObVectorIndexAcqui
           LOG_WARN("fail to release partial index adapter", K(ctx.embedded_tablet_id_), KR(ret));
         } else if (OB_FAIL(set_partial_adapter_(ctx.inc_tablet_id_, new_adapter, overwrite))) {
           LOG_WARN("failed to set new full partial adapter", K(ctx.inc_tablet_id_), KR(ret));
+        } else if (OB_FALSE_IT(set_success = true)) { // new_adapter is referenced by map from now on
         } else if (OB_FAIL(set_partial_adapter_(ctx.vbitmap_tablet_id_, new_adapter, overwrite))) {
           LOG_WARN("failed to set new full partial adapter", K(ctx.vbitmap_tablet_id_), KR(ret));
         } else if (OB_FAIL(set_partial_adapter_(ctx.snapshot_tablet_id_, new_adapter, overwrite))) {
@@ -1732,6 +1733,16 @@ int ObPluginVectorIndexMgr::replace_with_full_partial_adapter(ObVectorIndexAcqui
         } else {
           FLOG_INFO("[VECTOR INDEX ADAPTOR] create full partial adaptor success", KP(new_adapter),
               K(ctx.inc_tablet_id_), K(ctx.vbitmap_tablet_id_), K(ctx.snapshot_tablet_id_), K(ctx.embedded_tablet_id_), K(lbt()));
+        }
+        if (OB_FAIL(ret) && set_success) {
+          // remove new_adapter from map, it is freed when the last reference is released
+          (void)erase_partial_adapter_(ctx.inc_tablet_id_);
+          (void)erase_partial_adapter_(ctx.vbitmap_tablet_id_);
+          (void)erase_partial_adapter_(ctx.snapshot_tablet_id_);
+          if (ctx.embedded_tablet_id_.is_valid()) {
+            (void)erase_partial_adapter_(ctx.embedded_tablet_id_);
+          }
+          new_adapter = nullptr;
         }
       }
     }

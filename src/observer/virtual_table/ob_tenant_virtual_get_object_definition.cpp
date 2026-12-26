@@ -175,10 +175,17 @@ int ObGetObjectDefinition::get_ddl_creation_str(ObString &ddl_str,
         ObString ddl_body_str;
         tmp_ret = get_package_definition(ddl_body_str,object_name, db_name, PACKAGE_BODY_TYPE, object_type);
         if (OB_ERR_OBJECT_NOT_FOUND == tmp_ret || OB_SUCC(tmp_ret)) {
-          MEMCPY(ddl_str.ptr() + ddl_str.length(), "\n", sizeof("\n"));
-          ddl_str.set_length(ddl_str.length() + sizeof("\n"));
-          MEMCPY(ddl_str.ptr() + ddl_str.length(), ddl_body_str.ptr(), ddl_body_str.length());
-          ddl_str.set_length(ddl_str.length() + ddl_body_str.length());
+          const int64_t append_len = static_cast<int64_t>(sizeof("\n")) + ddl_body_str.length();
+          if (OB_UNLIKELY(append_len > ddl_str.remain())) {
+            ret = OB_SIZE_OVERFLOW;
+            SERVER_LOG(WARN, "package definition is too long", K(ret), K(append_len),
+                       "spec_len", ddl_str.length(), "remain", ddl_str.remain());
+          } else {
+            MEMCPY(ddl_str.ptr() + ddl_str.length(), "\n", sizeof("\n"));
+            ddl_str.set_length(ddl_str.length() + sizeof("\n"));
+            MEMCPY(ddl_str.ptr() + ddl_str.length(), ddl_body_str.ptr(), ddl_body_str.length());
+            ddl_str.set_length(ddl_str.length() + ddl_body_str.length());
+          }
         } else {
           ret = tmp_ret;
         }

@@ -97,7 +97,11 @@ int ObIvfAsyncTaskExector::LoadTaskCallback::operator()(IvfCacheMgrEntry &entry)
     }
     // release memory when fail
     if (OB_FAIL(ret) || !inc_new_task) {
-      if (OB_NOT_NULL(task_ctx)) {
+      int tmp_ret = OB_SUCCESS;
+      if (inc_new_task && OB_TMP_FAIL(task_opt_.del_task_ctx(tablet_id))) {
+        // task_ctx is still referenced by task ctx map, can not free it
+        LOG_WARN("fail to delete task ctx from map", K(ret), K(tmp_ret), K(tablet_id));
+      } else if (OB_NOT_NULL(task_ctx)) {
         task_ctx->~ObVecIndexAsyncTaskCtx();
         allocator->free(task_ctx);  // arena need free
         task_ctx = nullptr;
@@ -215,7 +219,11 @@ int ObIvfAsyncTaskExector::LoadTaskCallback::operator()(ObIvfAuxTableInfoEntry &
     }
     // release memory when fail
     if (OB_FAIL(ret)) {
-      if (OB_NOT_NULL(task_ctx)) {
+      int tmp_ret = OB_SUCCESS;
+      if (inc_new_task && OB_TMP_FAIL(task_opt_.del_task_ctx(tablet_id))) {
+        // task_ctx is still referenced by task ctx map, can not free it
+        LOG_WARN("fail to delete task ctx from map", K(ret), K(tmp_ret), K(tablet_id));
+      } else if (OB_NOT_NULL(task_ctx)) {
         task_ctx->~ObVecIndexAsyncTaskCtx();
         allocator->free(task_ctx);  // arena need free
         task_ctx = nullptr;

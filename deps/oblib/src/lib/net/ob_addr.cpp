@@ -100,7 +100,9 @@ int ObAddr::parse_from_string(const ObString &str)
   if (OB_SUCC(ret)) {
     char *p = buf;
     if ('[' == buf[0]) p = buf + 1;
-    if (']' == buf[strlen(buf) - 1]) buf[strlen(buf) - 1] = '\0';
+    const int64_t host_len = static_cast<int64_t>(strlen(buf));
+    // host may be empty, e.g. ":2882"
+    if (host_len > 0 && ']' == buf[host_len - 1]) buf[host_len - 1] = '\0';
     if (NULL == strchr(p, ':') ?
         !set_ipv4_addr(p, port) : !set_ipv6_addr(p, port)) {
       ret = OB_INVALID_ARGUMENT;

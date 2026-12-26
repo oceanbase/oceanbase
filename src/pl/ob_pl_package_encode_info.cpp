@@ -101,6 +101,7 @@ int ObPackageVarEncodeInfo::decode(const char *src, const int64_t src_len, int64
       OZ (serialization::decode(src, src_len, src_pos, val));
       OX (encode_value_.set_bool(val));
     } else if (PackageValueType::HEX_STRING_TYPE == value_type_) {
+      CK (value_len_ >= 0 && value_len_ <= src_len - src_pos);
       // shallow copy
       OX (encode_value_.set_hex_string(ObString(value_len_, src + src_pos)));
       OX (src_pos += value_len_);

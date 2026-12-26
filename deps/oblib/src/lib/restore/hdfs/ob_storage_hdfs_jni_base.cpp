@@ -501,7 +501,7 @@ int ObStorageHdfsJniUtil::list_files(const common::ObString &uri, common::ObBase
                 char *file_name_start = obj_name + uri.length();
                 file_name.assign_ptr(file_name_start,
                                      static_cast<int64_t>(obj_name_len - uri.length()));
-                if (file_name.length() > sizeof(entry.d_name)) {
+                if (file_name.length() >= sizeof(entry.d_name)) {
                   ret = OB_SIZE_OVERFLOW;
                   OB_LOG(WARN,
                          "file name length is overflow d_name",
@@ -635,13 +635,22 @@ int ObStorageHdfsJniUtil::list_directories(
                 file_name_start,
                 static_cast<int64_t>(obj_name_len - uri.length()));
 
-            MEMCPY(entry.d_name, file_name.ptr(), file_name.length());
-            ObFileExtraInfo extra_info;
-            extra_info.last_modified_time_ms_ = file_info.mLastMod * 1000;
-            op.set_extra_info(extra_info);
-            entry.d_name[file_name.length()] = '\0'; // set str end
-            if (OB_FAIL(op.func(&entry))) {
-              OB_LOG(WARN, "fail to list hdfs files", K(ret));
+            if (file_name.length() >= sizeof(entry.d_name)) {
+              ret = OB_SIZE_OVERFLOW;
+              OB_LOG(WARN,
+                     "directory name length is overflow d_name",
+                     K(ret),
+                     K(file_name),
+                     K(file_name.length()));
+            } else {
+              MEMCPY(entry.d_name, file_name.ptr(), file_name.length());
+              ObFileExtraInfo extra_info;
+              extra_info.last_modified_time_ms_ = file_info.mLastMod * 1000;
+              op.set_extra_info(extra_info);
+              entry.d_name[file_name.length()] = '\0'; // set str end
+              if (OB_FAIL(op.func(&entry))) {
+                OB_LOG(WARN, "fail to list hdfs files", K(ret));
+              }
             }
           }
         }

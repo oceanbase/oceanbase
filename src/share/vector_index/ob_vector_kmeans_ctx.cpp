@@ -2231,11 +2231,11 @@ int ObKmeansBuildTask::do_work()
   if (OB_NOT_NULL(algo_)) {
       algo_->destroy();
   }
-  // update ctx
-  base_ctx_.finish(ret);
   if (OB_NOT_NULL(task_ctx_.insert_monitor_) && OB_NOT_NULL(task_ctx_.insert_monitor_->kmeans_monitor_.vec_index_task_finish_cnt_)) {
     (void)ATOMIC_AAF(task_ctx_.insert_monitor_->kmeans_monitor_.vec_index_task_finish_cnt_, 1);
   }
+  // update ctx, the waiter may free this task once it is finished, do not access members after that
+  base_ctx_.finish(ret);
   return ret;
 }
 
@@ -2302,9 +2302,10 @@ void ObKmeansBaseTaskCtx::init()
 
 void ObKmeansBaseTaskCtx::finish(int ret_code)
 {
-  ATOMIC_STORE(&is_finish_, true);
   ret_code_ = ret_code;
   gmt_modified_ = ObTimeUtility::current_time();
+  // must be the last access, the waiter may free the task once is_finish_ is set
+  ATOMIC_STORE(&is_finish_, true);
 }
 
 } // end namespace share

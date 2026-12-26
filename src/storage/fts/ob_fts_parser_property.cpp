@@ -1085,9 +1085,9 @@ int ObFTParserJsonProps::show_parser_properties(const ObFTParserJsonProps &prope
       if (FAILEDx(databuff_printf(buf,
                                   buf_len,
                                   pos,
-                                  "%s=\"%s\"",
+                                  "%s=\"%.*s\"",
                                   ObFTSLiteral::CONFIG_NAME_IK_MODE,
-                                  ik_mode.ptr()))) {
+                                  ik_mode.length(), ik_mode.ptr()))) {
         LOG_WARN("fail to printf ik mode", K(ret), K(buf_len), K(pos), K(ik_mode));
       }
     }

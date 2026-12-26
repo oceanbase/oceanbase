@@ -962,14 +962,14 @@ int ObDBMSVectorMySql::build_brute_force_sql_from_approximate(const ObString &ap
               LOG_WARN("fail to extract distance func args", K(ret));
             } else {
               // Find WHERE clause position (between FROM and ORDER BY)
-              const char *from_pos = strstr(sql_ptr, " FROM ");
+              const char *from_pos = strnstr(sql_ptr, prefix_len, " FROM ", 6);
               const char *where_pos = nullptr;
 
               // Search for WHERE between FROM and ORDER BY
               if (OB_NOT_NULL(from_pos) && from_pos < order_by_pos) {
                 const char *search_start = from_pos + 6;
                 while (search_start < order_by_pos) {
-                  const char *tmp = strstr(search_start, " WHERE ");
+                  const char *tmp = strnstr(search_start, approx_pos - search_start, " WHERE ", 7);
                   if (OB_ISNULL(tmp) || tmp >= order_by_pos) {
                     break;
                   }

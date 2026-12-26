@@ -268,6 +268,8 @@ int ObCollectionType::serialize(
         dst_pos += bitmap_bytes;
       }
     }
+    // bitmap only covers elements which are not deleted
+    int64_t bitmap_idx = 0;
     for (int64_t i = 0; OB_SUCC(ret) && i < table->get_count(); ++i) {
       char *data = reinterpret_cast<char *>(table->get_data()) + (sizeof(ObObj) * i);
       ObObj *obj = reinterpret_cast<ObObj*>(data);
@@ -278,7 +280,7 @@ int ObCollectionType::serialize(
         // deleted element
       } else if (ObPLComposite::obj_is_null(obj)) {
         if (obmysql::MYSQL_PROTOCOL_TYPE::BINARY == type) {
-          obmysql::ObMySQLUtil::update_null_bitmap(bitmap, i);
+          obmysql::ObMySQLUtil::update_null_bitmap(bitmap, bitmap_idx);
         } else if (dst_len - dst_pos < 4) {
           ret = OB_SIZE_OVERFLOW;
           PL_LOG(WARN, "size overflow", K(ret), K(dst_len), K(dst_pos));
@@ -301,7 +303,7 @@ int ObCollectionType::serialize(
           ret = OB_ERR_UNEXPECTED;
           PL_LOG(WARN, "nested collection src is null", K(ret), K(i));
         } else if (obmysql::MYSQL_PROTOCOL_TYPE::BINARY == type && !coll_table->is_inited()) {
-          obmysql::ObMySQLUtil::update_null_bitmap(bitmap, i);
+          obmysql::ObMySQLUtil::update_null_bitmap(bitmap, bitmap_idx);
         } else if (OB_FAIL(element_type_.serialize(schema_provider, session, tz_info, type, data,
                        dst, dst_len, dst_pos, full_format))) {
           PL_LOG(WARN, "serialize nested collection fail", K(ret), K(i));
@@ -335,6 +337,9 @@ int ObCollectionType::serialize(
                        ObPLComposite::obj_is_null(obj)))) {
           PL_LOG(WARN, "text_protocol_suffix fail", K(ret), K(i));
         }
+      }
+      if (OB_SUCC(ret) && !obj->is_invalid_type()) {
+        ++bitmap_idx;
       }
     }
     if (OB_SUCC(ret)) {

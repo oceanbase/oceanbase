@@ -1278,15 +1278,17 @@ int ObMethodOptPrefs::check_global_method_opt_prefs_value_validity(ObString &met
   const int32_t val_len = method_opt_val.length();
   const char *str1 = "for";
   const char *str2 = "all";
+  const int32_t str1_len = static_cast<int32_t>(strlen(str1));
+  const int32_t str2_len = static_cast<int32_t>(strlen(str2));
   int32_t i = 0;
   bool is_valid = false;
   while (i < val_len && ISSPACE(val_ptr[i])) { ++i; }
-  if (i < val_len && 0 == strncasecmp(val_ptr + i, str1, strlen(str1))) {
-    i = i + static_cast<int32_t>(strlen(str1));
+  if (val_len - i >= str1_len && 0 == strncasecmp(val_ptr + i, str1, str1_len)) {
+    i = i + str1_len;
     if (i < val_len && ISSPACE(val_ptr[i++])) {
       while (i < val_len && ISSPACE(val_ptr[i])) { ++i; }
-      if (i < val_len && 0 == strncasecmp(val_ptr + i, str2, strlen(str2))) {
-        i = i + static_cast<int32_t>(strlen(str2));
+      if (val_len - i >= str2_len && 0 == strncasecmp(val_ptr + i, str2, str2_len)) {
+        i = i + str2_len;
         if (i < val_len && ISSPACE(val_ptr[i])) {
           is_valid = true;
         }

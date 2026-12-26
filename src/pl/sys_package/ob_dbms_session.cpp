@@ -532,7 +532,7 @@ int ObDBMSSession::try_caseup(ObCollationType cs_type, ObString &str_val, ObIAll
   int ret = OB_SUCCESS;
   ObString dest;
   if (!str_val.empty()) {
-    if (str_val.ptr()[0] == '\"' && str_val.ptr()[str_val.length() - 1] == '\"') {
+    if (str_val.length() >= 2 && str_val.ptr()[0] == '\"' && str_val.ptr()[str_val.length() - 1] == '\"') {
       str_val.assign(str_val.ptr() + 1, str_val.length() - 2);
     } else if (OB_FAIL(ObCharset::caseup(cs_type, str_val, dest, alloc))) {
       LOG_WARN("failed to case up", K(ret));
