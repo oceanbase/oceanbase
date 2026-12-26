@@ -607,6 +607,11 @@ inline int Ob20ProtocolProcessor::process_compressed_ob20_packet(uint32_t sessid
         if (OB_FAIL(decode_ob20_header(start, start,
                   start + decompress_data_size, header20, sessid, false))) {
           LOG_ERROR("invalid 20 protocol header", K(header20), K(sessid), K(ret));
+        } else if (OB_UNLIKELY(OB20_PROTOCOL_HEADER_LENGTH + header20.payload_len_ + OB20_PROTOCOL_TAILER_LENGTH
+                               > decompress_data_size)) {
+          ret = OB_ERR_UNEXPECTED;
+          LOG_ERROR("payload len exceeds decompressed packet", K(header20.payload_len_),
+                    K(decompress_data_size), K(sessid), K(ret));
         } else if (OB_FAIL(do_body_checksum(start, header20))) {
           LOG_ERROR("fail to do body checksum", K(header20), K(sessid), K(ret));
         } else if (OB_FAIL(decode_ob20_body(pool, start, header20, (rpc::ObPacket*&)ipacket))) {

@@ -363,7 +363,7 @@ namespace common
     if (OB_ISNULL(buf)){
       ret = OB_INVALID_ARGUMENT;
       OB_LOG(WARN, "invalid argument", KP(buf));
-    } else if (pos + str_len > len) {
+    } else if (OB_UNLIKELY(str_len < 0 || str_len > len - pos)) {
       ret = OB_INVALID_ARGUMENT;
       OB_LOG(WARN, "invalid input", K(pos), K(str_len), K(len));
     } else {
