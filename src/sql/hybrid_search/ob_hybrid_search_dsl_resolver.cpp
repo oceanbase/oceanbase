@@ -2274,7 +2274,7 @@ int ObDSLResolver::resolve_default_params(ObIJsonBase &req_node)
       ret = OB_INVALID_ARGUMENT;
       LOG_USER_ERROR(OB_INVALID_ARGUMENT, "rank_window_size, rank_window_size value should be in range [0, 10000]");
       LOG_WARN("rank_window_size value should be in range [0, 10000]", K(ret), K(rank_window_size_value));
-    } else if (from_value + size_value > SIZE_VALUE_MAX) {
+    } else if (from_value > SIZE_VALUE_MAX - size_value) {
       ret = OB_INVALID_ARGUMENT;
       LOG_USER_ERROR(OB_INVALID_ARGUMENT, "from or size, from + size value should be in range [0, 10000]");
       LOG_WARN("from + size value should be in range [0, 10000]", K(ret), K(from_value), K(size_value));
