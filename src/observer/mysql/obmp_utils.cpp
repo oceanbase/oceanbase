@@ -196,6 +196,9 @@ int ObMPUtils::sync_session_info(sql::ObSQLSessionInfo &sess, const common::ObSt
       } else if (info_type < 0 || info_len <= 0) {
         ret = OB_INVALID_ARGUMENT;
         LOG_WARN("invalid session sync info encoder", K(ret), K(info_type));
+      } else if (OB_UNLIKELY(info_len > len - pos)) {
+        ret = OB_INVALID_ARGUMENT;
+        LOG_WARN("session sync info exceeds buffer", K(ret), K(info_type), K(info_len), K(pos), K(len));
       // for old version compatible
       // if new version has a val that old version doesn't has, just ignore.
       } else if (info_type >= SESSION_SYNC_MAX_TYPE) {
