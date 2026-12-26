@@ -58,6 +58,9 @@ int ObStringPrefixDecoder::decode(ObColumnDecoderCtx &ctx, common::ObObj &cell,
                 data, len, *ctx.micro_block_header_, *ctx.col_header_, *meta_header_))) {
           LOG_WARN("locate cell data failed", K(ret), K(len),
               K(ctx), "header", *meta_header_);
+        } else if (OB_UNLIKELY(cell_len < static_cast<int64_t>(sizeof(ObStringPrefixCellHeader)))) {
+          ret = OB_INVALID_DATA;
+          LOG_WARN("cell is too short", K(ret), K(cell_len));
         } else {
           // get prefix
           const ObStringPrefixCellHeader *cell_header =
@@ -69,19 +72,34 @@ int ObStringPrefixDecoder::decode(ObColumnDecoderCtx &ctx, common::ObObj &cell,
           if (OB_FAIL(meta_gen.init(meta_data_, meta_header_->prefix_index_byte_))) {
             LOG_WARN("failed to init integer array generator", K(ret),
                 KP_(meta_data), "prefix index byte", meta_header_->prefix_index_byte_);
+          } else if (OB_UNLIKELY(0 != cell_header->get_ref() && cell_header->get_ref() >= meta_header_->count_)) {
+            ret = OB_INVALID_DATA;
+            LOG_WARN("invalid prefix ref", K(ret), "cell_header", *cell_header, "header", *meta_header_);
           } else {
             int64_t offset = 0;
             if (0 != cell_header->get_ref()) {
               offset = meta_gen.get_array().at(cell_header->get_ref() - 1);
             }
-            prefix_str = var_data + offset;
+            const char *meta_end = reinterpret_cast<const char *>(meta_header_) + ctx.col_header_->length_;
+            if (OB_UNLIKELY(offset < 0 || offset + cell_header->len_ > meta_end - var_data)) {
+              ret = OB_INVALID_DATA;
+              LOG_WARN("prefix is out of column meta", K(ret), K(offset), "cell_header", *cell_header,
+                  "header", *meta_header_);
+            } else {
+              prefix_str = var_data + offset;
+            }
           }
 
           char *buf = NULL;
+          const static uint16_t min_buf_size = 128;
+          const int64_t buf_size = std::max(meta_header_->max_string_size_, min_buf_size);
           if (OB_SUCC(ret)) {
-            const static uint16_t min_buf_size = 128;
-            const int64_t buf_size = std::max(meta_header_->max_string_size_, min_buf_size);
-            if (OB_ISNULL(buf = static_cast<char *>(ctx.allocator_->alloc(buf_size)))) {
+            const int64_t suffix_len = get_suffix_len(*cell_header, cell_len);
+            if (OB_UNLIKELY(suffix_len < 0 || cell_header->len_ + suffix_len > buf_size)) {
+              ret = OB_INVALID_DATA;
+              LOG_WARN("invalid string length", K(ret), K(suffix_len), K(buf_size), "cell_header", *cell_header,
+                  "header", *meta_header_);
+            } else if (OB_ISNULL(buf = static_cast<char *>(ctx.allocator_->alloc(buf_size)))) {
               ret = OB_ALLOCATE_MEMORY_FAILED;
               LOG_WARN("fail to allocate memory", K(ret), K(buf_size));
             }
@@ -171,7 +189,10 @@ int ObStringPrefixDecoder::batch_decode(
         const ObStringPrefixCellHeader *cell_header = nullptr;
         const char *var_data = meta_data_
             + (meta_header_->count_ - 1) * meta_header_->prefix_index_byte_;
+        const char *meta_end = reinterpret_cast<const char *>(meta_header_) + ctx.col_header_->length_;
         const char *prefix_str = nullptr;
+        int64_t offset = 0;
+        int64_t suffix_len = 0;
         char *string = nullptr;
         int64_t row_id = 0;
         const char *cell_data = nullptr;
@@ -186,12 +207,22 @@ int ObStringPrefixDecoder::batch_decode(
           } else if (OB_FAIL(ObRawDecoder::locate_cell_data(cell_data, cell_len, row_data, row_len,
               *ctx.micro_block_header_, *ctx.col_header_, *meta_header_))) {
             LOG_WARN("Failed to locate cell data", K(ret), K(row_id), K(ctx));
+          } else if (OB_UNLIKELY(cell_len < static_cast<int64_t>(sizeof(ObStringPrefixCellHeader)))) {
+            ret = OB_INVALID_DATA;
+            LOG_WARN("cell is too short", K(ret), K(row_id), K(cell_len));
+          } else if (FALSE_IT(cell_header = reinterpret_cast<const ObStringPrefixCellHeader *>(cell_data))) {
+          } else if (OB_UNLIKELY(0 != cell_header->get_ref() && cell_header->get_ref() >= meta_header_->count_)) {
+            ret = OB_INVALID_DATA;
+            LOG_WARN("invalid prefix ref", K(ret), K(row_id), "cell_header", *cell_header, "header", *meta_header_);
+          } else if (FALSE_IT(offset = 0 == cell_header->get_ref()
+              ? 0 : meta_gen.get_array().at(cell_header->get_ref() - 1))) {
+          } else if (FALSE_IT(suffix_len = get_suffix_len(*cell_header, cell_len))) {
+          } else if (OB_UNLIKELY(offset < 0 || offset + cell_header->len_ > meta_end - var_data
+              || suffix_len < 0 || cell_header->len_ + suffix_len > buf_size)) {
+            ret = OB_INVALID_DATA;
+            LOG_WARN("invalid prefix cell", K(ret), K(row_id), K(offset), K(suffix_len), K(buf_size),
+                "cell_header", *cell_header, "header", *meta_header_);
           } else {
-            cell_header = reinterpret_cast<const ObStringPrefixCellHeader *>(cell_data);
-            int64_t offset = 0;
-            if (0 != cell_header->get_ref()) {
-              offset = meta_gen.get_array().at(cell_header->get_ref() - 1);
-            }
             prefix_str = var_data + offset;
             cell_data += sizeof(ObStringPrefixCellHeader);
             cell_len -= sizeof(ObStringPrefixCellHeader);

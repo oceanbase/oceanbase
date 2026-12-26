@@ -162,24 +162,20 @@ int ObIColumnDecoder::get_null_count(
   int ret = OB_SUCCESS;
   null_count = 0;
   common::ObObj cell;
-  const int row_header_size = ObRowHeaderV2::get_serialized_size();
   const char *row_data = NULL;
   int64_t row_len = 0;
   int64_t row_id = 0;
-  for (int64_t i = 0; i < row_cap; ++i) {
+  for (int64_t i = 0; OB_SUCC(ret) && i < row_cap; ++i) {
     row_id = row_ids[i];
-    if (OB_FAIL(row_index->get(row_id, row_data, row_len))) {
+    if (OB_FAIL(locate_row_data(ctx, row_index, row_id, row_data, row_len))) {
       LOG_WARN("get row data failed", K(ret), K(row_id));
-    }
-    if (ctx.micro_block_header_->store_row_header_) {
-      row_data += row_header_size;
-      row_len -= row_header_size;
-    }
-    ObBitStream bs(reinterpret_cast<unsigned char *>(const_cast<char *>(row_data)), row_len);
-    if (OB_FAIL(decode(const_cast<ObColumnDecoderCtx &>(ctx), cell, row_id, bs, row_data, row_len))) {
-      LOG_WARN("failed to decode cell", K(ret));
-    } else if (cell.is_null()) {
-      null_count++;
+    } else {
+      ObBitStream bs(reinterpret_cast<unsigned char *>(const_cast<char *>(row_data)), row_len);
+      if (OB_FAIL(decode(const_cast<ObColumnDecoderCtx &>(ctx), cell, row_id, bs, row_data, row_len))) {
+        LOG_WARN("failed to decode cell", K(ret));
+      } else if (cell.is_null()) {
+        null_count++;
+      }
     }
   }
   return ret;

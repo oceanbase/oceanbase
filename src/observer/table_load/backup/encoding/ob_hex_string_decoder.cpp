@@ -85,9 +85,9 @@ int ObHexStringDecoder::decode(ObColumnDecoderCtx &ctx, common::ObObj &cell, con
     }
 
     char *buf = NULL;
+    const static uint16_t min_buf_size = 128;
+    const int64_t buf_size = std::max(header_->max_string_size_, min_buf_size);
     if (OB_SUCC(ret)) {
-      const static uint16_t min_buf_size = 128;
-      const int64_t buf_size = std::max(header_->max_string_size_, min_buf_size);
       if (OB_ISNULL(buf = static_cast<char *>(ctx.allocator_->alloc(buf_size)))) {
         ret = OB_ALLOCATE_MEMORY_FAILED;
         LOG_WARN("fail to allocate memory", K(ret), K(buf_size));
@@ -97,17 +97,28 @@ int ObHexStringDecoder::decode(ObColumnDecoderCtx &ctx, common::ObObj &cell, con
     if (OB_SUCC(ret)) {
       int64_t str_len = header_->max_string_size_;
       if (!ctx.is_fix_length()) {
-        const ObVarHexCellHeader *cell_header
-            = reinterpret_cast<const ObVarHexCellHeader *>(cell_data);
-        cell_data += sizeof(*cell_header);
-        cell_len -= sizeof(*cell_header);
-        str_len = cell_len * 2 - cell_header->odd_;
+        if (OB_UNLIKELY(cell_len < static_cast<int64_t>(sizeof(ObVarHexCellHeader)))) {
+          ret = OB_INVALID_DATA;
+          LOG_WARN("cell is too short", K(ret), K(cell_len));
+        } else {
+          const ObVarHexCellHeader *cell_header
+              = reinterpret_cast<const ObVarHexCellHeader *>(cell_data);
+          cell_data += sizeof(*cell_header);
+          cell_len -= sizeof(*cell_header);
+          str_len = cell_len * 2 - cell_header->odd_;
+        }
       }
-      ObHexStringUnpacker unpacker(header_->hex_char_array_,
-          reinterpret_cast<const unsigned char *>(cell_data));
-      unpacker.unpack(reinterpret_cast<unsigned char *>(buf), str_len);
-      cell.val_len_ = static_cast<int32_t>(str_len);
-      cell.v_.string_ = buf;
+      if (OB_FAIL(ret)) {
+      } else if (OB_UNLIKELY(str_len < 0 || str_len > buf_size)) {
+        ret = OB_INVALID_DATA;
+        LOG_WARN("invalid string length", K(ret), K(str_len), K(buf_size), K(cell_len));
+      } else {
+        ObHexStringUnpacker unpacker(header_->hex_char_array_,
+            reinterpret_cast<const unsigned char *>(cell_data));
+        unpacker.unpack(reinterpret_cast<unsigned char *>(buf), str_len);
+        cell.val_len_ = static_cast<int32_t>(str_len);
+        cell.v_.string_ = buf;
+      }
     }
   }
   return ret;
@@ -215,6 +226,14 @@ int ObHexStringDecoder::batch_decode(
                 row_data, row_len, *ctx.micro_block_header_, *ctx.col_header_, *header_))) {
               LOG_WARN("Failed to locate cell data",
                   K(ret), K(row_len), KP(row_data), K(i), K(ctx));
+            } else if (OB_UNLIKELY(cell_len < static_cast<int64_t>(sizeof(ObVarHexCellHeader)))) {
+              ret = OB_INVALID_DATA;
+              LOG_WARN("cell is too short", K(ret), K(cell_len), K(row_id));
+            } else if (FALSE_IT(unpack_size = (cell_len - static_cast<int64_t>(sizeof(ObVarHexCellHeader))) * 2
+                - reinterpret_cast<const ObVarHexCellHeader *>(cell_data)->odd_)) {
+            } else if (OB_UNLIKELY(unpack_size < 0 || unpack_size > buf_size)) {
+              ret = OB_INVALID_DATA;
+              LOG_WARN("invalid string length", K(ret), K(unpack_size), K(buf_size), K(cell_len), K(row_id));
             } else {
               cell_header = reinterpret_cast<const ObVarHexCellHeader *>(cell_data);
               cell_data += sizeof(*cell_header);

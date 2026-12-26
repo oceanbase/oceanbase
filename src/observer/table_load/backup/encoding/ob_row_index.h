@@ -82,6 +82,20 @@ inline int ObVarRowIndex::init(const char *data, const int64_t len,
   } else if (OB_FAIL(index_.init(data + len - index_byte * (row_cnt + 1), index_byte))) {
     STORAGE_LOG(WARN, "init index array failed", K(ret));
   } else {
+    // offsets must be ascending and inside the row data, which is followed by the index array
+    const int64_t row_data_len = len - index_byte * (row_cnt + 1);
+    int64_t prev_offset = 0;
+    for (int64_t i = 0; OB_SUCC(ret) && i <= row_cnt; ++i) {
+      const int64_t offset = index_.get_array().at(i);
+      if (OB_UNLIKELY(offset < prev_offset || offset > row_data_len)) {
+        ret = OB_INVALID_DATA;
+        STORAGE_LOG(WARN, "invalid row offset", K(ret), K(i), K(offset), K(prev_offset), K(row_data_len));
+      } else {
+        prev_offset = offset;
+      }
+    }
+  }
+  if (OB_SUCC(ret)) {
     data_ = data;
     row_cnt_ = row_cnt;
   }

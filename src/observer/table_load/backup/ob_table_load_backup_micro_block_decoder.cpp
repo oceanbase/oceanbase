@@ -408,12 +408,16 @@ int ObMicroBlockDecoder::get_micro_metas(
   if (OB_UNLIKELY(nullptr == block || block_size <= 0 || col_cnt <= 0)) {
     ret = OB_INVALID_ARGUMENT;
     LOG_WARN("invalid argument", KP(block), K(block_size), K(col_cnt));
+  } else if (OB_UNLIKELY(block_size < static_cast<int64_t>(sizeof(*header)))) {
+    ret = OB_INVALID_ARGUMENT;
+    LOG_WARN("block data buffer not enough for header", KR(ret), K(block_size));
   } else {
     header = reinterpret_cast<const ObMicroBlockHeaderV2 *>(block);
     block += sizeof(*header);
     col_header = reinterpret_cast<const ObColumnHeader *>(block);
     meta_data = block + sizeof(*col_header) * col_cnt;
-    if (meta_data - block > block_size || header->row_data_offset_ > block_size) {
+    if (meta_data - block > block_size - static_cast<int64_t>(sizeof(*header))
+        || header->row_data_offset_ < 0 || header->row_data_offset_ > block_size) {
       ret = OB_INVALID_ARGUMENT;
       LOG_WARN("block data buffer not enough", KR(ret), KP(block), K(block_size), K(meta_data - block), K(*header));
     }
@@ -479,7 +483,10 @@ int ObMicroBlockDecoder::add_decoder(const int64_t store_idx, const ObObjMeta &o
         }
 
         if (OB_SUCC(ret) && ref_col_idx >= 0) {
-          if (OB_FAIL(acquire(obj_meta, ref_col_idx, decoder))) {
+          if (OB_UNLIKELY(ref_col_idx >= store_cnt_)) {
+            ret = OB_INVALID_DATA;
+            LOG_WARN("invalid ref column index", KR(ret), K(ref_col_idx), K_(store_cnt), K(store_idx));
+          } else if (OB_FAIL(acquire(obj_meta, ref_col_idx, decoder))) {
             LOG_WARN("acquire decoder failed", KR(ret), K(obj_meta), K(ref_col_idx));
           } else {
             dest.ctx_->ref_decoder_ = decoder;
@@ -710,10 +717,16 @@ int ObMicroBlockDecoder::get_row(const int64_t idx, ObNewRow &row)
     } else {
       if (block_header_->store_row_header_) {
         const int row_header_size = ObRowHeaderV2::get_serialized_size();
-        row_data += row_header_size;
-        row_len -= row_header_size;
+        if (OB_UNLIKELY(row_len < row_header_size)) {
+          ret = OB_INVALID_DATA;
+          LOG_WARN("row is too short", KR(ret), K(idx), K(row_len), K(row_header_size));
+        } else {
+          row_data += row_header_size;
+          row_len -= row_header_size;
+        }
       }
-      if (OB_FAIL(decode_cells(idx, row_len, row_data, 0, request_cnt_, row.cells_))) {
+      if (OB_FAIL(ret)) {
+      } else if (OB_FAIL(decode_cells(idx, row_len, row_data, 0, request_cnt_, row.cells_))) {
         LOG_WARN("decode cells failed", KR(ret), K(idx), K_(request_cnt));
       }
     }

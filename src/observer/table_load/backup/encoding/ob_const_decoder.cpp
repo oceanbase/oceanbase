@@ -800,7 +800,9 @@ int ObConstDecoder::extract_ref_and_null_count(
     } else {
       except_table_pos = row_id_arr.lower_bound_(
             meta_header_->payload_ + count, 0, count, row_id);
-      next_except_row_id = row_id_arr.at_(meta_header_->payload_ + count, except_table_pos);
+      if (except_table_pos < count) {
+        next_except_row_id = row_id_arr.at_(meta_header_->payload_ + count, except_table_pos);
+      }
       if (except_table_pos == count || row_id != next_except_row_id) {
         *curr_ref= static_cast<uint32_t>(const_ref);
       } else {

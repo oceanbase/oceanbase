@@ -488,6 +488,11 @@ int ObDictDecoder::batch_decode_dict(
           datums[i].pack_ = static_cast<uint32_t>(dict_data_size);
         }
       }
+    } else if (0 == count) {
+      // empty dict, all refs are null
+      for (int64_t i = 0; i < row_cap; ++i) {
+        datums[i].set_null();
+      }
     } else {
       const ObIntArrayFuncTable &off_array
           = ObIntArrayFuncTable::instance(meta_header_->index_byte_);
@@ -1032,9 +1037,14 @@ int ObDictDecoder::load_data_to_obj_cell(
     case ObIntSC:
     case ObUIntSC: {
       load_obj.v_.uint64_ = 0;
-      MEMCPY(&load_obj.v_, cell_data, cell_len);
-      if (0 != integer_mask_ && (load_obj.v_.uint64_ & (integer_mask_ >> 1))) {
-        load_obj.v_.uint64_ |= integer_mask_;
+      if (OB_UNLIKELY(cell_len < 0 || cell_len > static_cast<int64_t>(sizeof(load_obj.v_.uint64_)))) {
+        ret = OB_INVALID_DATA;
+        LOG_WARN("invalid integer cell length", K(ret), K(cell_len));
+      } else {
+        MEMCPY(&load_obj.v_, cell_data, cell_len);
+        if (0 != integer_mask_ && (load_obj.v_.uint64_ & (integer_mask_ >> 1))) {
+          load_obj.v_.uint64_ |= integer_mask_;
+        }
       }
       break;
     }

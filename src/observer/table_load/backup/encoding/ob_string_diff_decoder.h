@@ -167,7 +167,17 @@ OB_INLINE int ObStringDiffDecoder::init(const common::ObObjMeta &obj_meta,
     STORAGE_LOG(WARN, "init twice", K(ret));
   } else {
     meta += column_header.offset_;
-    header_ = reinterpret_cast<const ObStringDiffHeader *>(meta);
+    const ObStringDiffHeader *header = reinterpret_cast<const ObStringDiffHeader *>(meta);
+    int64_t desc_size = 0;
+    for (int64_t i = 0; i < header->diff_desc_cnt_; ++i) {
+      desc_size += header->diff_descs_[i].count_;
+    }
+    if (OB_UNLIKELY(desc_size > header->string_size_)) {
+      ret = common::OB_INVALID_DATA;
+      STORAGE_LOG(WARN, "diff descriptions exceed string size", K(ret), K(desc_size), "header", *header);
+    } else {
+      header_ = header;
+    }
   }
   return ret;
 }
