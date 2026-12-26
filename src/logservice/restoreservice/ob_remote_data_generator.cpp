@@ -715,6 +715,9 @@ int RawPathDataGenerator::read_file_(const ObString &base,
     } else if (0 == file_length) {
       ret = OB_ENTRY_NOT_EXIST;
       LOG_WARN("file_length is empty", K(ret), K(uri), KP(storage_info), K(file_length));
+    } else if (OB_UNLIKELY(file_length < 0 || file_length > static_cast<int64_t>(sizeof(data_)))) {
+      ret = OB_INVALID_DATA;
+      LOG_WARN("file_length exceeds data buffer", K(ret), K(uri), KP(storage_info), K(file_length), "buf_size", sizeof(data_));
     } else if (OB_FAIL(ObArchiveFileUtils::read_file(uri, storage_info,
         common::ObStorageIdMod(OB_INVALID_ID/*storage_id*/, ObStorageUsedMod::STORAGE_USED_RESTORE),
         data_, file_length, real_size))) {
