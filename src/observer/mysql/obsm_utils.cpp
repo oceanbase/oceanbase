@@ -757,7 +757,7 @@ int ObSMUtils::extend_cell_str(char *buf, const int64_t len,
     MEMCPY(tmp_buf + tmp_pos, "(", 1);
     tmp_pos += 1;
     const_cast<pl::ObUserDefinedType *>(user_type)->set_charset(static_cast<ObCollationType>(field->charsetnr_));
-    if (OB_FAIL(user_type->serialize(*schema_guard, session, dtc_params.tz_info_, type, src, tmp_buf, len, tmp_pos))) {
+    if (OB_FAIL(user_type->serialize(*schema_guard, session, dtc_params.tz_info_, type, src, tmp_buf, len - pos, tmp_pos))) {
       OB_LOG(WARN, "failed to serialize", K(ret));
     } else if (len - pos > tmp_pos + 1) {
       MEMCPY(tmp_buf + tmp_pos, ")", 1);
@@ -768,11 +768,8 @@ int ObSMUtils::extend_cell_str(char *buf, const int64_t len,
     }
     if (OB_FAIL(ret)) {
       // do nothing
-    } else if (OB_FAIL(ObMySQLUtil::store_length(buf, len, tmp_pos, pos))) {
-      OB_LOG(WARN, "store length fail.", K(ret), K(pos), K(len), K(tmp_pos));
-    } else {
-      MEMCPY(buf + pos, tmp_buf, tmp_pos);
-      pos += tmp_pos;
+    } else if (OB_FAIL(ObMySQLUtil::store_str_v(buf, len, tmp_buf, tmp_pos, pos))) {
+      OB_LOG(WARN, "store string fail.", K(ret), K(pos), K(len), K(tmp_pos));
     }
     const_cast<pl::ObUserDefinedType *>(user_type)->reset_charset();
   }
