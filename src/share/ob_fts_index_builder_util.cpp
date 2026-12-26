@@ -3438,7 +3438,7 @@ bool ObMulValueIndexBuilderUtil::is_multivalue_index_column(const ObString& expr
   if (expr_string.length() == 0 || expr_string.length() > OB_MAX_COLUMN_NAMES_LENGTH) {
   } else {
     INIT_SUCC(ret);
-    SMART_VAR(char[OB_MAX_COLUMN_NAMES_LENGTH], buf) {
+    SMART_VAR(char[OB_MAX_COLUMN_NAMES_LENGTH + 1], buf) {
       MEMCPY(buf, expr_string.ptr(), expr_string.length());
       buf[expr_string.length()] = 0;
 
@@ -3458,7 +3458,7 @@ bool ObMulValueIndexBuilderUtil::is_multivalue_array_column(const ObString& expr
   if (expr_string.length() == 0 || expr_string.length() > OB_MAX_COLUMN_NAMES_LENGTH) {
   } else {
     INIT_SUCC(ret);
-    SMART_VAR(char[OB_MAX_COLUMN_NAMES_LENGTH], buf) {
+    SMART_VAR(char[OB_MAX_COLUMN_NAMES_LENGTH + 1], buf) {
       MEMCPY(buf, expr_string.ptr(), expr_string.length());
       buf[expr_string.length()] = 0;
 
