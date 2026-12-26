@@ -368,7 +368,7 @@ int ObEventResolver::resolve_event_body(const ParseNode *parse_node, ObEventInfo
       } else {
         memset(sql_buf, 0, OB_EVENT_SQL_MAX_LEN);
         snprintf(sql_buf, OB_EVENT_SQL_MAX_LEN, "%.*s;", (int)parse_node->children_[sql_index]->str_len_, parse_node->children_[sql_index]->str_value_);
-        if (parse_node->children_[sql_index]->str_len_ + 1 > available_space) {
+        if (parse_node->children_[sql_index]->str_len_ + 1 >= available_space) { // reserve space for '\0'
           ret = OB_ERR_EVENT_DATA_TOO_LONG;
           ObString error_string("event body");
           LOG_USER_ERROR(OB_ERR_EVENT_DATA_TOO_LONG, error_string.length(), error_string.ptr());
