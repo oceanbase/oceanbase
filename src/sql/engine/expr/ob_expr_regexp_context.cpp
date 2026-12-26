@@ -1668,7 +1668,7 @@ int ObExprRe2RegexCtx::find(ObExprStringBuf &string_buf,
           }
         }
 
-        if (search_pos < 0) {
+        if (search_pos < 0 || search_pos > text.length()) {
           // No match found for the specified occurrence
         } else if (need_cap <= 0 || ncap == 0) {
           // Step 2a: No capture group needed, use Match to get full match position
@@ -1833,7 +1833,7 @@ int ObExprRe2RegexCtx::substr(ObExprStringBuf &string_buf,
           }
         }
 
-        if (search_pos < 0) {
+        if (search_pos < 0 || search_pos > text.length()) {
           // No match found for the specified occurrence
         } else if (need_cap <= 0 || ncap == 0) {
           // Step 2a: No capture group needed, use Match to get full match content
