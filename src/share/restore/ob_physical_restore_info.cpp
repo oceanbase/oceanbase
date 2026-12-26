@@ -250,7 +250,6 @@ DEF_TO_STRING(ObPhysicalRestoreJob)
     K_(kms_info),
     K_(kms_encrypt),
     K_(concurrency),
-    K_(passwd_array),
     K_(multi_restore_path_list),
     K_(white_list),
     K_(recover_table),

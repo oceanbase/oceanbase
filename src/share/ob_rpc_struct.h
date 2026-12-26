@@ -7467,7 +7467,6 @@ public:
   TO_STRING_KV(K_(tenant_name),
                K_(restore_option),
                K_(restore_scn),
-               K_(passwd_array),
                K_(kms_info),
                K_(table_items),
                K_(with_restore_scn),
@@ -11283,8 +11282,7 @@ public:
   int assign(const ObBackupDatabaseArg &arg);
   bool is_valid() const;
 	TO_STRING_KV(K_(tenant_id), K_(initiator_tenant_id), K_(initiator_job_id), K_(backup_tenant_ids),
-      K_(is_incremental), K_(backup_dest), K_(backup_description), K_(is_compl_log), K_(encryption_mode),
-      K_(passwd));
+      K_(is_incremental), K_(backup_dest), K_(backup_description), K_(is_compl_log), K_(encryption_mode));
   uint64_t tenant_id_; // target tenant to do backup
   uint64_t initiator_tenant_id_; // the tenant id who initiate the backup
   int64_t initiator_job_id_; // only used when sys tenant send rpc to user teannt to insert a backup job

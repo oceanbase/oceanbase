@@ -9444,7 +9444,7 @@ int  ObBackupDatabaseArg::assign(const ObBackupDatabaseArg &arg)
   } else if (OB_FAIL(backup_dest_.assign(arg.backup_dest_))) {
     LOG_WARN("fail to assign backup dest", K(arg.backup_dest_));
   } else if (OB_FAIL(passwd_.assign(arg.passwd_))) {
-    LOG_WARN("fail to assign passwd", K(ret), K(arg.passwd_));
+    LOG_WARN("fail to assign passwd", K(ret));
   } else if (OB_FAIL(backup_description_.assign(arg.backup_description_))) {
     LOG_WARN("fail to assign backup_description_", K(ret));
   } else {

@@ -1484,7 +1484,7 @@ public:
   const ObString get_passwd() const { return encrypted_passwd_; }
   int set_param(const int64_t mode, const common::ObString &passwd);
   TO_STRING_KV(N_STMT_TYPE,  ((int)stmt_type_),
-      "mode", share::ObBackupEncryptionMode::to_str(mode_), K_(encrypted_passwd));
+      "mode", share::ObBackupEncryptionMode::to_str(mode_));
 private:
   share::ObBackupEncryptionMode::EncryptionMode mode_;
   char passwd_buf_[OB_MAX_PASSWORD_LENGTH];
@@ -1498,7 +1498,7 @@ public:
   virtual ~ObBackupSetDecryptionStmt() {}
   ObString get_passwd_array() const { return passwd_array_; }
   int add_passwd(const ObString &passwd);
-  TO_STRING_KV(N_STMT_TYPE, ((int)stmt_type_), K_(pos), K_(passwd_array));
+  TO_STRING_KV(N_STMT_TYPE, ((int)stmt_type_), K_(pos));
 private:
   char passwd_array_[OB_MAX_PASSWORD_ARRAY_LENGTH];
   int64_t pos_;

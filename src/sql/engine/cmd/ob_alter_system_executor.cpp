@@ -3380,9 +3380,9 @@ int ObBackupSetEncryptionExecutor::execute(ObExecContext &ctx, ObBackupSetEncryp
     if (OB_FAIL(session_info->replace_user_variable(OB_BACKUP_ENCRYPTION_MODE_SESSION_STR, encryption_mode))) {
       LOG_WARN("failed to set encryption mode", K(ret), K(encryption_mode));
     } else if (OB_FAIL(session_info->replace_user_variable(OB_BACKUP_ENCRYPTION_PASSWD_SESSION_STR, encryption_passwd))) {
-      LOG_WARN("failed to set encryption passwd", K(ret), K(encryption_passwd));
+      LOG_WARN("failed to set encryption passwd", K(ret));
     } else {
-      LOG_INFO("ObBackupSetEncryptionExecutor::execute", K(encryption_mode), K(encryption_passwd));
+      LOG_INFO("ObBackupSetEncryptionExecutor::execute", K(encryption_mode));
     }
   }
 
@@ -3404,9 +3404,9 @@ int ObBackupSetDecryptionExecutor::execute(ObExecContext &ctx, ObBackupSetDecryp
     decryption_passwd.meta_.set_meta(decryption_passwd.value_.meta_);
 
     if (OB_FAIL(session_info->replace_user_variable(OB_BACKUP_DECRYPTION_PASSWD_ARRAY_SESSION_STR, decryption_passwd))) {
-      LOG_WARN("failed to set decryption passwd", K(ret), K(decryption_passwd));
+      LOG_WARN("failed to set decryption passwd", K(ret));
     } else {
-      LOG_INFO("ObBackupSetDecryptionExecutor::execute", K(decryption_passwd));
+      LOG_INFO("ObBackupSetDecryptionExecutor::execute");
     }
   }
 
