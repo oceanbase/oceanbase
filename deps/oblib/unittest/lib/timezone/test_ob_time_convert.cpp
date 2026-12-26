@@ -512,6 +512,28 @@ TEST(ObTimeConvertTest, datetime_to_str)
 
 
 
+TEST(ObTimeConvertTest, decode_otimestamp_malformed)
+{
+  ObTimeZoneInfo tz_info;
+  ObTimeConvertCtx cvrt_ctx(&tz_info, false);
+  ObOTimestampData ot_data;
+  int8_t scale = -1;
+  // 2015-07-03 11:12:00.000000000, scale 9, offset +08:00, empty tz_name, empty tz_abbr
+  const char data[] = {20, 15, 7, 3, 11, 12, 0, 0, 0, 0, 0, 9, 8, 0, 0, 0};
+  EXPECT_EQ(OB_SUCCESS, ObTimeConverter::decode_otimestamp(ObTimestampNanoType, data, 12, cvrt_ctx, ot_data, scale));
+  EXPECT_EQ(OB_SUCCESS, ObTimeConverter::decode_otimestamp(ObTimestampTZType, data, 16, cvrt_ctx, ot_data, scale));
+  // too short for the fixed part
+  EXPECT_EQ(OB_ERR_MALFORMED_PS_PACKET, ObTimeConverter::decode_otimestamp(ObTimestampNanoType, data, 0, cvrt_ctx, ot_data, scale));
+  EXPECT_EQ(OB_ERR_MALFORMED_PS_PACKET, ObTimeConverter::decode_otimestamp(ObTimestampNanoType, data, 11, cvrt_ctx, ot_data, scale));
+  EXPECT_EQ(OB_ERR_MALFORMED_PS_PACKET, ObTimeConverter::decode_otimestamp(ObTimestampTZType, data, 15, cvrt_ctx, ot_data, scale));
+  // tz_name uses up the data, no room for the length of tz_abbr
+  const char long_name[] = {20, 15, 7, 3, 11, 12, 0, 0, 0, 0, 0, 9, 8, 0, 1, 'A'};
+  EXPECT_EQ(OB_ERR_MALFORMED_PS_PACKET, ObTimeConverter::decode_otimestamp(ObTimestampTZType, long_name, 16, cvrt_ctx, ot_data, scale));
+  // tz_abbr is longer than the rest of the data
+  const char long_abbr[] = {20, 15, 7, 3, 11, 12, 0, 0, 0, 0, 0, 9, 8, 0, 1, 'A', 100};
+  EXPECT_EQ(OB_ERR_MALFORMED_PS_PACKET, ObTimeConverter::decode_otimestamp(ObTimestampTZType, long_abbr, 17, cvrt_ctx, ot_data, scale));
+}
+
 TEST(ObTimeConvertTest, otimestamp_to_str)
 {
 //  ObTimezoneUtils zone;

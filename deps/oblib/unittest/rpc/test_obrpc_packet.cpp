@@ -110,6 +110,25 @@ TEST_F(TestObrpcPacket, CheckClusterId)
   ASSERT_NE(OB_PACKET_CLUSTER_ID_NOT_MATCH, p.ret_code_);
 }
 
+TEST_F(TestObrpcPacket, HeaderLenExceedsPacket)
+{
+  char buf[512];
+  MEMSET(buf, 0, sizeof(buf));
+  const int64_t hdr_len = ObRpcPacketHeader::get_encoded_size();
+  ObRpcPacketHeader hdr;
+  int64_t pos = 0;
+  ASSERT_EQ(OB_SUCCESS, hdr.serialize(buf, sizeof(buf), pos));
+
+  ObRpcPacketHeader decoded;
+  pos = 0;
+  ASSERT_EQ(OB_SUCCESS, decoded.deserialize(buf, hdr_len, pos));
+  ASSERT_EQ(hdr_len, decoded.hlen_);
+
+  // the packet is shorter than the header length it declares
+  pos = 0;
+  ASSERT_EQ(OB_RPC_PACKET_INVALID, decoded.deserialize(buf, hdr_len - 1, pos));
+}
+
 int main(int argc, char *argv[])
 {
   OB_LOGGER.set_log_level("INFO");

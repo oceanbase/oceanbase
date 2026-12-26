@@ -29,10 +29,17 @@ int ObMPStmtReset::deserialize()
     LOG_WARN("invalid packet", K(ret), K_(req), K(req_->get_type()));
   } else {
     const ObMySQLRawPacket &pkt = reinterpret_cast<const ObMySQLRawPacket&>(req_->get_packet());
-    const char* pos = pkt.get_cdata();
     uint32_t stmt_id = -1; //INVALID_STMT_ID
-    ObMySQLUtil::get_uint4(pos, stmt_id);
-    stmt_id_ = stmt_id;
+    if (OB_UNLIKELY(pkt.get_clen() < 1 + sizeof(stmt_id))) { // command(1) + stmt_id(4)
+      ret = OB_ERR_MALFORMED_PS_PACKET;
+      LOG_WARN("packet is too short", K(ret), K(pkt.get_clen()));
+      // process() is skipped when deserialize fails, so tell the client here
+      send_error_packet(ret, NULL);
+    } else {
+      const char* pos = pkt.get_cdata();
+      ObMySQLUtil::get_uint4(pos, stmt_id);
+      stmt_id_ = stmt_id;
+    }
   }
   return ret;
 }

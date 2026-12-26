@@ -52,6 +52,29 @@ enum TestEnum2
   TestEnum2Value = 1L << 33,
 };
 
+TEST_F(ObSerialzationHelper, truncated_varint)
+{
+  // the last byte is outside of the decoded range
+  const char buf[] = {static_cast<char>(0x81), static_cast<char>(0x82), 0x03};
+  int64_t v64 = 0;
+  int32_t v32 = 0;
+  for (int64_t len = 0; len < 3; ++len) {
+    int64_t pos = 0;
+    ASSERT_EQ(OB_DESERIALIZE_ERROR, serialization::decode_vi64(buf, len, pos, &v64));
+    ASSERT_EQ(0, pos);
+    ASSERT_EQ(OB_DESERIALIZE_ERROR, serialization::decode_vi32(buf, len, pos, &v32));
+    ASSERT_EQ(0, pos);
+  }
+  int64_t pos = 0;
+  OK(serialization::decode_vi64(buf, 3, pos, &v64));
+  ASSERT_EQ(3, pos);
+  ASSERT_EQ(0x1 | (0x2 << 7) | (0x3 << 14), v64);
+  pos = 0;
+  OK(serialization::decode_vi32(buf, 3, pos, &v32));
+  ASSERT_EQ(3, pos);
+  ASSERT_EQ(0x1 | (0x2 << 7) | (0x3 << 14), v32);
+}
+
 TEST_F(ObSerialzationHelper, enum_type)
 {
   char buf[1024];

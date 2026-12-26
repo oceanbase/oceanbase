@@ -129,6 +129,10 @@ int ObRpcPacketHeader::deserialize(const char* buf, const int64_t data_len, int6
       LOG_WARN("Decode error", K(ret), KP(buf), K(data_len), K(pos));
     } else if (OB_FAIL(decode_i64(buf, data_len, pos, reinterpret_cast<int64_t*>(&timestamp_)))) {
       LOG_WARN("Decode error", K(ret), KP(buf), K(data_len), K(pos));
+    } else if (OB_UNLIKELY(hlen_ > data_len)) {
+      // hlen_ comes from the packet and bounds the decoding of the extension fields below
+      ret = OB_RPC_PACKET_INVALID;
+      LOG_WARN("rpc header length exceeds packet", K(ret), K(hlen_), K(data_len), K(pos));
     }
   } else {
     ret = OB_INVALID_DATA;

@@ -35,18 +35,25 @@ int FLTExtraInfo::resolve_type_and_len(const char *buf, const int64_t len,
 int FLTExtraInfo::deserialize(const char *buf, const int64_t len, int64_t &pos)
 {
   int ret = OB_SUCCESS;
-  int64_t buf_end = pos + len;
+  // all callers pass the end offset of this extra info in buf as len
+  const int64_t buf_end = len;
   while (OB_SUCC(ret) && pos < len) {
     int32_t val_len = 0;
     int16_t extra_id;
+    int64_t val_pos = 0;
     OB_LOG(TRACE, "deserialize flt extra info", KPHEX(buf+pos, len-pos));
     if (OB_FAIL(ObProtoTransUtil::resolve_type_and_len(buf, buf_end, pos, extra_id, val_len))) {
       OB_LOG(WARN,"failed to get extra_info", K(ret), KP(buf));
+    } else if (OB_UNLIKELY(val_len < 0 || val_len > buf_end - pos)) {
+      ret = OB_INVALID_ARGUMENT;
+      OB_LOG(WARN,"invalid value length", K(ret), K(extra_id), K(val_len), K(pos), K(buf_end));
+    } else if (FALSE_IT(val_pos = pos)) {
     } else if (OB_FAIL(deserialize_field(static_cast<FullLinkTraceExtraInfoId>(extra_id),
                                                             val_len, buf, buf_end, pos))) {
       OB_LOG(WARN,"failed to resolve value", K(ret), KP(buf), K(buf_end), K(pos), K(val_len));
     } else {
-      // do nothing
+      // fields of unknown type are not consumed by deserialize_field, skip their value here
+      pos = val_pos + val_len;
     }
   }
   return ret;
@@ -296,7 +303,7 @@ int FLTDrvSpan::deserialize_field(FullLinkTraceExtraInfoId extra_id, const int64
       if (OB_FAIL(ObProtoTransUtil::get_str(buf, len, pos, v_len, ptr))) {
         OB_LOG(WARN,"failed to resolve flt level", K(ret));
       } else {
-        span_info_.assign(ptr, len);
+        span_info_.assign(ptr, v_len);
       }
       break;
     }

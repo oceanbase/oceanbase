@@ -255,6 +255,9 @@ int TxStateHeader::decode(const char* buf, const int64_t len, int64_t &pos)
     int16_t header_len = 0;
     if (OB_FAIL(decode_i16(buf, len, pos, &header_len))) {
       TRANS_LOG(ERROR, "decode header len fail", K(ret));
+    } else if (OB_UNLIKELY(pos0 + header_len < pos || pos0 + header_len > len)) {
+      ret = OB_DESERIALIZE_ERROR;
+      TRANS_LOG(WARN, "invalid header len", K(ret), K(header_len), K(pos0), K(pos), K(len));
     } else if (OB_FAIL(decode_i8(buf, pos0 + header_len, pos, (int8_t*)&compat_ver_))) {
       TRANS_LOG(ERROR, "decode version fail", K(ret));
     } else {

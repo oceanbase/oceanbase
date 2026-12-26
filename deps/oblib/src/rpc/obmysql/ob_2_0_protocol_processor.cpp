@@ -274,7 +274,8 @@ int Ob20ProtocolProcessor::decode_extra_info(const Ob20ProtocolHeader &hdr,
     // extra_info:
     // extra_len, key(ObObj), value(ObObj), key, value, ..., key, value
     ObMySQLUtil::get_uint4(payload_start, extra_info.extra_len_);
-    if ((0 == extra_info.extra_len_) || (extra_info.extra_len_ > hdr.payload_len_)) {
+    if ((0 == extra_info.extra_len_)
+        || (extra_info.extra_len_ + OB20_PROTOCOL_EXTRA_INFO_LENGTH > hdr.payload_len_)) {
       ret = OB_ERR_UNEXPECTED;
       LOG_ERROR("invalid extra_len", K(extra_info.extra_len_), K(hdr), K(ret));
     } else {
@@ -347,7 +348,8 @@ int Ob20ProtocolProcessor::decode_new_extra_info(const Ob20ProtocolHeader &hdr,
     // extra_len, (extra_info_key, len, val), ..., (extra_info_key, len, val)
     extra_info.reset();
     ObMySQLUtil::get_uint4(payload_start, extra_info.extra_len_);
-    if ((0 == extra_info.extra_len_) || (extra_info.extra_len_ > hdr.payload_len_)) {
+    if ((0 == extra_info.extra_len_)
+        || (extra_info.extra_len_ + OB20_PROTOCOL_EXTRA_INFO_LENGTH > hdr.payload_len_)) {
       ret = OB_ERR_UNEXPECTED;
       LOG_ERROR("invalid extra_len", K(extra_info.extra_len_), K(hdr), K(ret));
     } else {
@@ -607,6 +609,11 @@ inline int Ob20ProtocolProcessor::process_compressed_ob20_packet(uint32_t sessid
         if (OB_FAIL(decode_ob20_header(start, start,
                   start + decompress_data_size, header20, sessid, false))) {
           LOG_ERROR("invalid 20 protocol header", K(header20), K(sessid), K(ret));
+        } else if (OB_UNLIKELY(OB20_PROTOCOL_HEADER_LENGTH + header20.payload_len_ + OB20_PROTOCOL_TAILER_LENGTH
+                               > decompress_data_size)) {
+          ret = OB_ERR_UNEXPECTED;
+          LOG_ERROR("payload len exceeds decompressed packet", K(header20.payload_len_),
+                    K(decompress_data_size), K(sessid), K(ret));
         } else if (OB_FAIL(do_body_checksum(start, header20))) {
           LOG_ERROR("fail to do body checksum", K(header20), K(sessid), K(ret));
         } else if (OB_FAIL(decode_ob20_body(pool, start, header20, (rpc::ObPacket*&)ipacket))) {

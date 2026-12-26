@@ -216,7 +216,7 @@ namespace sql
       LOG_TRACE("process single flt extra info", KP(buf), K(pos), K(len), KPHEX(buf+pos, len-pos));
       if (OB_FAIL(FLTExtraInfo::resolve_type_and_len(buf, len, pos, extra_type, v_len))) {
         LOG_WARN("failed to resolve type and len", K(len), K(pos));
-      } else if (pos+v_len > len) {
+      } else if (OB_UNLIKELY(v_len < 0 || v_len > len - pos)) {
         ret = OB_SIZE_OVERFLOW;
         LOG_WARN("buf size overflow", K(ret), K(pos), K(v_len), K(len));
       } else {
@@ -228,7 +228,7 @@ namespace sql
               LOG_WARN("failed to deserialize full link trace extra info",
                                         KP(buf), K(ret), K(pos), K(v_len));
             } else {
-              _FLT_LOG(INFO, "%s", drv_span.span_info_.ptr());
+              _FLT_LOG(INFO, "%.*s", drv_span.span_info_.length(), drv_span.span_info_.ptr());
             }
             break;
           }

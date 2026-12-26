@@ -463,6 +463,11 @@ int ObMysqlProtocolProcessor::process_one_mysql_packet(
         uint8_t cmd = 0;
         if (context.is_auth_switch_) {
           raw_pkt->set_cmd(ObMySQLCmd::COM_AUTH_SWITCH_RESPONSE);
+        } else if (OB_UNLIKELY(total_data_len <= 0)) {
+          // An empty packet has no command byte. It is legal as the end mark of LOAD DATA LOCAL,
+          // so do not fail here. Treat it as COM_SLEEP like MySQL does, which is rejected as
+          // unsupported if it is dispatched as a command.
+          raw_pkt->set_cmd(ObMySQLCmd::COM_SLEEP);
         } else {
           ObMySQLUtil::get_uint1(payload, cmd);
           raw_pkt->set_cmd(static_cast<ObMySQLCmd>(cmd));

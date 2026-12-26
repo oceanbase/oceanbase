@@ -3254,11 +3254,11 @@ int ObMPStmtExecute::parse_oracle_timestamp_value(const obmysql::EMySQLFieldType
   if (OB_FAIL(ret)) {
   } else if (OB_FAIL(ObSMUtils::get_ob_type(obj_type, field_type))) {
     LOG_WARN("failed to get_ob_type", K(ret));
-  } else if (OB_FAIL(ObTimeConverter::decode_otimestamp(obj_type, data, total_len, cvrt_ctx, ot_data, scale))) {
-    LOG_WARN("failed to decode_otimestamp", K(ret));
   } else {
     PS_STATIC_DEFENSE_CHECK(checker, total_len)
-    {
+    if (OB_FAIL(ObTimeConverter::decode_otimestamp(obj_type, data, total_len, cvrt_ctx, ot_data, scale))) {
+      LOG_WARN("failed to decode_otimestamp", K(ret));
+    } else {
       data += total_len;
       param.set_otimestamp_value(obj_type, ot_data);
       param.set_scale(scale);

@@ -337,11 +337,7 @@ inline int decode_vi64(const char *buf, const int64_t data_len, int64_t &pos, in
   uint32_t shift = 0;
   int64_t tmp_pos = pos;
   int ret = OB_SUCCESS;
-  while (OB_SUCC(ret) && ((*(buf + tmp_pos)) & 0x80)) {
-    if (data_len - tmp_pos < 1) {
-      ret = OB_DESERIALIZE_ERROR;
-      break;
-    }
+  while (tmp_pos < data_len && ((*(buf + tmp_pos)) & 0x80)) {
     __v |= (static_cast<uint64_t>(*(buf + tmp_pos++)) & 0x7f) << shift;
     shift += 7;
   }
@@ -410,11 +406,7 @@ inline int decode_vi32(const char *buf, const int64_t data_len, int64_t &pos, in
   uint32_t shift = 0;
   int ret = OB_SUCCESS;
   int64_t tmp_pos = pos;
-  while (OB_SUCC(ret) && ((*(buf + tmp_pos)) & 0x80)) {
-    if (data_len - tmp_pos < 1) {
-      ret = OB_DESERIALIZE_ERROR;
-      break;
-    }
+  while (tmp_pos < data_len && ((*(buf + tmp_pos)) & 0x80)) {
     __v |= (static_cast<uint32_t>(*(buf + tmp_pos++)) & 0x7f) << shift;
     shift += 7;
   }

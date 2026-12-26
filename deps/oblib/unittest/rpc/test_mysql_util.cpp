@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 #include <fstream>
 #include "rpc/obmysql/ob_mysql_util.h"
+#include "lib/utility/ob_proto_trans_util.h"
 
 using namespace oceanbase::common;
 using namespace oceanbase::obmysql;
@@ -413,6 +414,22 @@ TEST_F(TestObMySQLUtil, serialize_test)
   ASSERT_TRUE(std::equal(it_result, std::istream_iterator<std::string>(), it_expected));
   std::remove(tmp_file);
   LOG_INFO("buf", K(ObString(buf)));
+}
+
+TEST_F(TestObMySQLUtil, proto_trans_get_str_bounds)
+{
+  const char buf[8] = {0};
+  char *str = NULL;
+  int64_t pos = 4;
+  ASSERT_EQ(OB_INVALID_ARGUMENT, ObProtoTransUtil::get_str(buf, 8, pos, -1, str));
+  ASSERT_EQ(4, pos);
+  ASSERT_EQ(OB_INVALID_ARGUMENT, ObProtoTransUtil::get_str(buf, 8, pos, 5, str));
+  ASSERT_EQ(4, pos);
+  ASSERT_EQ(OB_SUCCESS, ObProtoTransUtil::get_str(buf, 8, pos, 4, str));
+  ASSERT_EQ(8, pos);
+  ASSERT_EQ(buf + 4, str);
+  ASSERT_EQ(OB_SUCCESS, ObProtoTransUtil::get_str(buf, 8, pos, 0, str));
+  ASSERT_EQ(8, pos);
 }
 
 int main(int argc, char *argv[])
