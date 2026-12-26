@@ -45,7 +45,12 @@ int Conversions::convert_statistics_binary_to_ob_obj(
     switch (ob_obj_type) {
       case ObTinyIntType: {
         // aka boolean
-        ob_obj.set_bool(*binary.ptr() != 0x00);
+        if (OB_UNLIKELY(binary.length() != sizeof(int8_t))) {
+          ret = OB_INVALID_ARGUMENT;
+          LOG_WARN("invalid statistics bound", K(ret), K(binary));
+        } else {
+          ob_obj.set_bool(*binary.ptr() != 0x00);
+        }
         break;
       }
       case ObInt32Type: {
