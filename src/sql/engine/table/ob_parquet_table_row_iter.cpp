@@ -2641,7 +2641,13 @@ int ObParquetTableRowIterator::DataLoader::get_offset_nulls_from_levels(
   int ret = OB_SUCCESS;
   int64_t offset_idx = -1;
   bool skip_null = false;
-  for (int i = 0; i < levels_count; ++i) {
+  if (levels_count > 0 && OB_UNLIKELY(coll_rep_levels_buf_.at(0) != 0)) {
+    // the first level of a batch must start a new row
+    ret = OB_INVALID_EXTERNAL_FILE;
+    LOG_USER_ERROR(OB_INVALID_EXTERNAL_FILE, "invalid parquet repetition level");
+    LOG_WARN("first repetition level is not zero", K(ret), K(coll_rep_levels_buf_.at(0)), K(levels_count));
+  }
+  for (int i = 0; OB_SUCC(ret) && i < levels_count; ++i) {
     // belong to parent level, do not need to deal in this level, skip it
     if (coll_def_levels_buf_.at(i) <= parent_def_level
         || coll_rep_levels_buf_.at(i) > max_rep_level) {
@@ -2656,6 +2662,14 @@ int ObParquetTableRowIterator::DataLoader::get_offset_nulls_from_levels(
       offset_idx++;
       offsets[offset_idx] = def_offset;
       skip_null = false;
+    } else if (OB_UNLIKELY(offset_idx < 0 && !skip_null)
+               || OB_UNLIKELY(offset_idx < 0 && coll_rep_levels_buf_.at(i) == max_rep_level)) {
+      // no previous entry to continue
+      ret = OB_INVALID_EXTERNAL_FILE;
+      LOG_USER_ERROR(OB_INVALID_EXTERNAL_FILE, "invalid parquet repetition level");
+      LOG_WARN("repetition level continues a nonexistent list", K(ret), K(i),
+               K(coll_rep_levels_buf_.at(i)), K(max_rep_level));
+      break;
     } else if (coll_rep_levels_buf_.at(i) == max_rep_level) {
       offsets[offset_idx] += def_offset;
     } else { // Line break points
