@@ -133,9 +133,12 @@ int ObTablePartCalculator::construct_series_entity(const ObITableEntity &entity,
   const ObRowkey &src_rowkey = entity.get_rowkey();
   const ObObj *src_obj_ptr = src_rowkey.get_obj_ptr();
   const int64_t obj_cnt = src_rowkey.get_obj_cnt();
-  ObObj *tmp_objs = reinterpret_cast<ObObj*>(allocator_.alloc(sizeof(ObObj) * obj_cnt));
+  ObObj *tmp_objs = nullptr;
 
-  if (OB_ISNULL(tmp_objs)) {
+  if (OB_UNLIKELY(obj_cnt != ObHTableConstants::HTABLE_ROWKEY_SIZE)) {
+    ret = OB_INVALID_ARGUMENT;
+    LOG_WARN("htable should be with 3 rowkey columns", K(ret), K(obj_cnt), K(entity));
+  } else if (OB_ISNULL(tmp_objs = reinterpret_cast<ObObj*>(allocator_.alloc(sizeof(ObObj) * obj_cnt)))) {
     ret = OB_ALLOCATE_MEMORY_FAILED;
     LOG_WARN("fail to alloc tmp object", K(ret), K(obj_cnt));
   } else {
