@@ -7540,17 +7540,26 @@ int ObTimeConverter::decode_otimestamp(const ObObjType obj_type,
 
   const char *old_data_ptr = data;
   const char *const pkt_end = old_data_ptr + total_len;
-  //read local time
-  ObMySQLUtil::get_int1(data, year_year);
-  ObMySQLUtil::get_int1(data, year_month);
-  ObMySQLUtil::get_int1(data, month);
-  ObMySQLUtil::get_int1(data, day);
-  ObMySQLUtil::get_int1(data, hour);
-  ObMySQLUtil::get_int1(data, min);
-  ObMySQLUtil::get_int1(data, second);
-  ObMySQLUtil::get_int4(data, nanosecond);
-  ObMySQLUtil::get_int1(data, scale);
-  if (is_timestamp_tz) {
+  // century, decade, month, day, hour, minute, second, nanosecond(4), scale
+  const uint64_t local_time_len = 12;
+  // offset_hour, offset_min, tz_name length, tz_abbr length
+  const uint64_t min_len = local_time_len + (is_timestamp_tz ? 4 : 0);
+  if (OB_UNLIKELY(total_len < min_len)) {
+    ret = OB_ERR_MALFORMED_PS_PACKET;
+    LOG_WARN("otimestamp data is too short", K(ret), K(total_len), K(min_len), K(obj_type));
+  } else {
+    //read local time
+    ObMySQLUtil::get_int1(data, year_year);
+    ObMySQLUtil::get_int1(data, year_month);
+    ObMySQLUtil::get_int1(data, month);
+    ObMySQLUtil::get_int1(data, day);
+    ObMySQLUtil::get_int1(data, hour);
+    ObMySQLUtil::get_int1(data, min);
+    ObMySQLUtil::get_int1(data, second);
+    ObMySQLUtil::get_int4(data, nanosecond);
+    ObMySQLUtil::get_int1(data, scale);
+  }
+  if (OB_SUCC(ret) && is_timestamp_tz) {
     ObMySQLUtil::get_int1(data, offset_hour);
     ObMySQLUtil::get_int1(data, offset_min);
 
@@ -7565,13 +7574,20 @@ int ObTimeConverter::decode_otimestamp(const ObObjType obj_type,
     }
 
     //read tz_abbr
-    ObMySQLUtil::get_uint1(data, tz_abbr_length);
-    if (OB_UNLIKELY(data + tz_abbr_length > pkt_end)) {
+    if (OB_FAIL(ret)) {
+    } else if (OB_UNLIKELY(data >= pkt_end)) {
       ret = OB_ERR_MALFORMED_PS_PACKET;
-      LOG_WARN("tz_abbr data exceeds packet boundary", K(ret), K(tz_abbr_length), K(total_len));
+      LOG_WARN("tz_abbr length exceeds packet boundary", K(ret), K(tz_name_length), K(total_len));
+    } else {
+      ObMySQLUtil::get_uint1(data, tz_abbr_length);
+      if (OB_UNLIKELY(data + tz_abbr_length > pkt_end)) {
+        ret = OB_ERR_MALFORMED_PS_PACKET;
+        LOG_WARN("tz_abbr data exceeds packet boundary", K(ret), K(tz_abbr_length), K(total_len));
+      } else {
+        tz_abbr.assign_ptr(data, static_cast<ObString::obstr_size_t>(tz_abbr_length));
+        data += tz_abbr_length;
+      }
     }
-    tz_abbr.assign_ptr(data, static_cast<ObString::obstr_size_t>(tz_abbr_length));
-    data += tz_abbr_length;
   }
 
   if (OB_SUCC(ret) && (total_len > (data - old_data_ptr))) {
@@ -7588,7 +7604,7 @@ int ObTimeConverter::decode_otimestamp(const ObObjType obj_type,
   ob_time.parts_[DT_USEC] = nanosecond;
   ob_time.parts_[DT_DATE] = ObTimeConverter::ob_time_to_date(ob_time);
 
-  if (is_timestamp_tz) {
+  if (OB_SUCC(ret) && is_timestamp_tz) {
     ob_time.mode_ |= DT_TYPE_TIMEZONE;
     if (!tz_name.empty()) {
       if (OB_FAIL(ob_time.set_tz_name(tz_name))) {
