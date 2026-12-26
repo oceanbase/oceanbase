@@ -335,7 +335,7 @@ int ObFlatRowReaderV1::read_column_no_meta(
       }
       case ObRowIDStoreType: {
         const uint32_t *len = read<uint32_t>();
-        if (OB_UNLIKELY(pos_ + *len) > row_end_pos_) {
+        if (OB_UNLIKELY(pos_ + *len > row_end_pos_)) {
           ret = OB_BUF_NOT_ENOUGH;
           STORAGE_LOG(WARN, "buf not enough", K(ret), K(pos_), K(*len), K(row_end_pos_));
         } else {

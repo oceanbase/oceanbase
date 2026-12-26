@@ -125,14 +125,18 @@ int ObTableLoadLogicalBackupPartScanner::init_macro_block_index(
             block_id_ptr = block_id_ptr + 1;
             ObString block_id_str(block_file_name.length() - (block_id_ptr - block_file_name.ptr()), block_id_ptr);
             int64_t block_id = std::stoll(block_id_str.ptr());
-            if (is_lob_block(block_id)) {
+            // file_buf is freed below, the index must hold its own copy of the name
+            ObString block_file_name_copy;
+            if (OB_FAIL(ob_write_string(allocator_, block_file_name, block_file_name_copy))) {
+              LOG_WARN("fail to ob_write_string", KR(ret), K(block_file_name));
+            } else if (is_lob_block(block_id)) {
               if (OB_FAIL(lob_macro_block_idx_map_.set_refactored(block_id, lob_macro_block_index_.size(), 1))) {
                 LOG_WARN("fail to set refactored", KR(ret));
-              } else if (OB_FAIL(lob_macro_block_index_.push_back(block_file_name))) {
+              } else if (OB_FAIL(lob_macro_block_index_.push_back(block_file_name_copy))) {
                 LOG_WARN("fail to push back", KR(ret));
               }
             } else {
-              if (OB_FAIL(data_macro_block_index_.push_back(block_file_name))) {
+              if (OB_FAIL(data_macro_block_index_.push_back(block_file_name_copy))) {
                 LOG_WARN("fail to push back", KR(ret));
               }
             }
