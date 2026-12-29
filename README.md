@@ -40,6 +40,8 @@ English | [中文版](README_CN.md)
 
 # Product introduction video
 
+https://github.com/user-attachments/assets/a8777ba3-a062-4647-9bdd-68d22242c4e1
+
 
 # Key features
 
