@@ -3,8 +3,14 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#include "storage/memtable/mvcc/ob_keybtree.h"
 #include <gtest/gtest.h>
+#include <atomic>
+#include <thread>
+#include <vector>
+
+#define private public
+#include "storage/memtable/mvcc/ob_keybtree.h"
+#undef private
 
 namespace oceanbase {
 namespace unittest {
@@ -264,6 +270,113 @@ TEST(TestBtree, smoke_test)
   allocator->free(search_key.get_ptr());
   allocator->free(start_key.get_ptr());
   allocator->free(end_key.get_ptr());
+}
+
+TEST(TestBtree, stale_write_handle_returns_existing_value)
+{
+  FakeAllocator *allocator = FakeAllocator::get_instance();
+  BtreeNodeAllocator<FakeKey, int64_t *> node_allocator(*allocator);
+  ObKeyBtree btree(node_allocator);
+  ASSERT_EQ(btree.init(), OB_SUCCESS);
+
+  int64_t initial_value = 0;
+  int64_t *initial_value_ptr = &initial_value;
+  FakeKey initial_key = build_int_key(0);
+  ASSERT_EQ(btree.insert(initial_key, initial_value_ptr), OB_SUCCESS);
+
+  FakeKey duplicate_key = build_int_key(42);
+  int64_t first_value = 1;
+  int64_t second_value = 2;
+  int64_t *first_value_ptr = &first_value;
+  int64_t *second_value_ptr = &second_value;
+  WriteHandle<FakeKey, int64_t *> first_handle(btree);
+  WriteHandle<FakeKey, int64_t *> second_handle(btree);
+  ASSERT_EQ(first_handle.acquire_ref(), OB_SUCCESS);
+  ASSERT_EQ(second_handle.acquire_ref(), OB_SUCCESS);
+  ASSERT_EQ(first_handle.find_path(btree.root_, duplicate_key), OB_SUCCESS);
+  ASSERT_EQ(second_handle.find_path(btree.root_, duplicate_key), OB_SUCCESS);
+
+  BtreeNode *first_root = btree.root_;
+  ASSERT_EQ(first_handle.insert_and_split_upward(duplicate_key, first_value_ptr, first_root), OB_SUCCESS);
+  first_handle.release_ref();
+  first_handle.retire(OB_SUCCESS);
+
+  BtreeNode *second_root = btree.root_;
+  ASSERT_EQ(second_handle.insert_and_split_upward(duplicate_key, second_value_ptr, second_root), OB_ENTRY_EXIST);
+  ASSERT_EQ(second_value_ptr, first_value_ptr);
+  second_handle.release_ref();
+  second_handle.retire(OB_ENTRY_EXIST);
+
+  free_btree(btree);
+}
+
+TEST(TestBtree, concurrent_insert_split_and_scan)
+{
+  constexpr int THREAD_COUNT = 8;
+  constexpr int INSERTS_PER_THREAD = 128;
+  constexpr int KEY_COUNT = THREAD_COUNT * INSERTS_PER_THREAD;
+  FakeAllocator *allocator = FakeAllocator::get_instance();
+  BtreeNodeAllocator<FakeKey, int64_t *> node_allocator(*allocator);
+  ObKeyBtree btree(node_allocator);
+  ASSERT_EQ(btree.init(), OB_SUCCESS);
+
+  std::vector<std::vector<FakeKey>> keys(THREAD_COUNT);
+  std::vector<std::vector<int64_t>> values(THREAD_COUNT,
+                                           std::vector<int64_t>(INSERTS_PER_THREAD));
+  for (int i = 0; i < THREAD_COUNT; ++i) {
+    keys[i].reserve(INSERTS_PER_THREAD);
+    for (int j = 0; j < INSERTS_PER_THREAD; ++j) {
+      const int key = j * THREAD_COUNT + i;
+      keys[i].push_back(build_int_key(key));
+      values[i][j] = key;
+    }
+  }
+
+  std::atomic<int> ready(0);
+  std::atomic<bool> start(false);
+  std::vector<int> results(THREAD_COUNT, OB_SUCCESS);
+  std::vector<std::thread> threads;
+  threads.reserve(THREAD_COUNT);
+  for (int i = 0; i < THREAD_COUNT; ++i) {
+    threads.emplace_back([&, i]() {
+      ready.fetch_add(1, std::memory_order_release);
+      while (!start.load(std::memory_order_acquire)) {
+        std::this_thread::yield();
+      }
+      for (int j = 0; j < INSERTS_PER_THREAD && OB_SUCCESS == results[i]; ++j) {
+        int64_t *value = &values[i][j];
+        results[i] = btree.insert(keys[i][j], value);
+      }
+    });
+  }
+  while (ready.load(std::memory_order_acquire) != THREAD_COUNT) {
+    std::this_thread::yield();
+  }
+  start.store(true, std::memory_order_release);
+  for (auto &thread : threads) {
+    thread.join();
+  }
+  for (int i = 0; i < THREAD_COUNT; ++i) {
+    ASSERT_EQ(results[i], OB_SUCCESS);
+  }
+  ASSERT_EQ(btree.size(), KEY_COUNT);
+
+  FakeKey start_key = build_int_key(-1);
+  FakeKey end_key = build_int_key(KEY_COUNT);
+  FakeKey key;
+  int64_t *value = nullptr;
+  BtreeIterator iter;
+  ASSERT_EQ(btree.set_key_range(iter, start_key, false, end_key, false), OB_SUCCESS);
+  int expected_key = 0;
+  while (OB_SUCCESS == iter.get_next(key, value)) {
+    ASSERT_EQ(key.get_ptr()->get_int(), expected_key++);
+    ASSERT_EQ(*value, expected_key - 1);
+  }
+  ASSERT_EQ(expected_key, KEY_COUNT);
+
+  free_key(start_key);
+  free_key(end_key);
+  free_btree(btree);
 }
 
 TEST(TestEventualConsistency, smoke_test)
