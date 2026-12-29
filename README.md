@@ -38,6 +38,11 @@ English | [中文版](README_CN.md)
 
 **OceanBase Database** is a distributed relational database. It is developed entirely by Ant Group. The OceanBase Database is built on a common server cluster. Based on the [Paxos](https://lamport.azurewebsites.net/pubs/lamport-paxos.pdf) protocol and its distributed structure, the OceanBase Database provides high availability and linear scalability. The OceanBase Database is not dependent on specific hardware architectures.
 
+# Product introduction video
+
+https://github.com/user-attachments/assets/a8777ba3-a062-4647-9bdd-68d22242c4e1
+
+
 # Key features
 
 - **Transparent Scalability**: 1,500 nodes, PB data and a trillion rows of records in one cluster.
