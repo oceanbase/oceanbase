@@ -119,33 +119,37 @@ class TimeZoneInfoImporter:
         self.execute_check_sql("oceanbase.__all_tenant_time_zone_name", 1)
         self.execute_check_sql("oceanbase.__all_tenant_time_zone_transition", 2)
         self.execute_check_sql("oceanbase.__all_tenant_time_zone_transition_type", 3)
-        if self.expect_count[0] == self.result_count[0] \
-            and self.expect_count[1] == self.result_count[1] \
-            and self.expect_count[2] == self.result_count[2] \
-            and self.expect_count[3] == self.result_count[3]:
-            try:
-                for sql in self.tz_version_sql_list:
-                    self.cur.execute(sql)
-                    print ("INFO : execute sql -- {0}".format(sql))
-            except mysql.connector.Error as err:
-                print("ERROR : " + sql)
-                print(err)
-                print("ERROR : fail to insert time zone version")
-                raise
-            else:
-                print("INFO : success to insert time zone version")
+        if self.expect_count != self.result_count:
+            raise ValueError("Time zone row count mismatch: expected {0}, got {1}".format(
+                self.expect_count, self.result_count))
+
+        try:
+            for sql in self.tz_version_sql_list:
+                self.cur.execute(sql)
+                print ("INFO : execute sql -- {0}".format(sql))
+        except mysql.connector.Error as err:
+            print("ERROR : " + sql)
+            print(err)
+            print("ERROR : fail to insert time zone version")
+            raise
+        else:
+            print("INFO : success to insert time zone version")
 
 def main():
     tz_info_importer = TimeZoneInfoImporter()
     tz_info_importer.get_args()
     try:
         tz_info_importer.connect_server()
-        if False == tz_info_importer.upgrade_mode:
-            tz_info_importer.generate_sql()
-            tz_info_importer.execute_sql()
-            tz_info_importer.check_result()
-    except:
-        print("except error in main")
+        if tz_info_importer.upgrade_mode:
+            sys.stderr.write("ERROR : cannot import time zone info in upgrade mode\n")
+            return 1
+        tz_info_importer.generate_sql()
+        tz_info_importer.execute_sql()
+        tz_info_importer.check_result()
+    except (mysql.connector.Error, IOError, ValueError) as err:
+        sys.stderr.write("ERROR : time zone import failed: {0}\n".format(err))
+        return 1
+    return 0
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
