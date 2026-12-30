@@ -2142,7 +2142,7 @@
 #    min_cluster_version = get_version(results[0][0])
 #  if min_cluster_version < get_version("4.5.0.0"):
 #    get_data_version_sql = """select distinct value from oceanbase.__all_virtual_tenant_parameter_info where name='compatible'"""
-#    (desc, results) = query_cur.exec_query(sql)
+#    (desc, results) = query_cur.exec_query(get_data_version_sql)
 #    if len(results) != 1:
 #      fail_list.append('compatible is not sync')
 #    elif len(results[0]) != 1:
@@ -2668,7 +2668,7 @@
 #        logging.info("current cpu support avx2 inst, no need to check cs_encoding format")
 #      else:
 #        get_data_version_sql = """select distinct value from oceanbase.__all_virtual_tenant_parameter_info where name='compatible'"""
-#        (desc, results) = query_cur.exec_query(sql)
+#        (desc, results) = query_cur.exec_query(get_data_version_sql)
 #        if len(results) != 1:
 #          fail_list.append('compatible is not sync')
 #        elif len(results[0]) != 1:
