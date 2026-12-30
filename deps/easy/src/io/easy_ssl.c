@@ -1360,7 +1360,8 @@ int easy_ssl_servername(SSL *ssl_conn, int *ad, void *arg)
 {
     const char               *servername;
     size_t                    len;
-    char                     *p, host[128];
+    const char               *p;
+    char                      host[128];
     easy_ssl_ctx_server_t    *cs;
     easy_ssl_t               *ssl = easy_baseth_self->eio->ssl;
 
