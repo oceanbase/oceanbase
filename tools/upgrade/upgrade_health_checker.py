@@ -384,23 +384,24 @@ def check_sys_unit_num(query_cur, timeout):
 
 
 def check_until_timeout(query_cur, sql, value, timeout):
-  times = timeout / 10
-  while times >= 0:
+  remaining = timeout
+  while True:
     (desc, results) = query_cur.exec_query(sql)
 
     if len(results) != 1 or len(results[0]) != 1:
       raise MyError("unmatched row/column cnt")
     elif results[0][0] == value:
       logging.info("check value is {0} success".format(value))
-      break
+      return
     else:
       logging.info("value is {0}, expected value is {1}, not matched".format(results[0][0], value))
 
-    times -= 1
-    if times == -1:
+    if remaining <= 0:
       logging.warn("""result not expected, sql: '{0}', expected: '{1}', current: '{2}'""".format(sql, value, results[0][0]))
       raise MyError("""result not expected, sql: '{0}', expected: '{1}', current: '{2}'""".format(sql, value, results[0][0]))
-    time.sleep(10)
+    delay = min(10, remaining)
+    time.sleep(delay)
+    remaining -= delay
 
 # ====== 向量索引加载检查相关函数 ======
 def get_version(version_str):
