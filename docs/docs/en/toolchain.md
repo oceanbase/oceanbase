@@ -26,7 +26,7 @@ Below is the OS compatibility list:
 
 ## Supported GLIBC
 
-OceanBase and its dependencies dynamically link to The GNU C Library (GLIBC). And the version of GLIBC share library is restrict to be less than or equal to 2.34.
+OceanBase and its dependencies dynamically link to the GNU C Library (GLIBC). Older versions of some dependencies caused link errors on systems with GLIBC newer than 2.34.
 
 See [ISSUE-1337](https://github.com/oceanbase/oceanbase/issues/1337) for more details.
 
@@ -42,13 +42,19 @@ This includes CentOS, Fedora, OpenAnolis, RedHat, UOS, etc.
 yum install git wget rpm* cpio make glibc-devel glibc-headers binutils m4 libtool libaio
 ```
 
-### Debian based
+### Debian / Ubuntu
 
-This includes Debian, Ubuntu, etc.
+On x86_64, these commands apply to Debian 11–13 and Ubuntu 22.04, 24.04, and 26.04.
 
 ```shell
-apt-get install git wget rpm rpm2cpio cpio make build-essential binutils m4
+sudo apt-get update
+sudo apt-get install -y git wget ca-certificates rpm rpm2cpio cpio make build-essential \
+  binutils m4 libtool-bin libncurses-dev python-is-python3 libaio-dev file
 ```
+
+`libncurses-dev` installs the ncurses runtime for your distribution. With `python-is-python3`, build scripts can use the `python` command to run Python 3.
+
+Debian 9 and 10 do not provide `python-is-python3`, and Debian 9 uses `libncurses5-dev` for ncurses development files.
 
 ### SUSE based
 

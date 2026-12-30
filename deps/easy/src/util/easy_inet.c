@@ -40,7 +40,8 @@ char *easy_inet_addr_to_str(easy_addr_t *addr, char *buffer, int len)
 easy_addr_t easy_inet_str_to_addr(const char *host, int port)
 {
     easy_addr_t             address;
-    char                    *p, buffer[64];
+    const char              *p;
+    char                     buffer[64];
     int                     len = -1, ipv6 = 0;
 
     memset(&address, 0, sizeof(easy_addr_t));

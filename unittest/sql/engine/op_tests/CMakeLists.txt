@@ -1,20 +1,13 @@
 # Operator Unit Test Framework
 # This directory contains the operator unit test framework and tests for various operators.
 
-# Copy test_data directory to build directory at configure time
-file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
-if(EXISTS ${CMAKE_CURRENT_BINARY_DIR}/test_data)
-  file(REMOVE_RECURSE ${CMAKE_CURRENT_BINARY_DIR}/test_data)
+# Some source distributions omit the CSV fixtures used by test_material_op.
+if(IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/test_data")
+  foreach(dir IN ITEMS "${CMAKE_CURRENT_BINARY_DIR}" "${CMAKE_BINARY_DIR}")
+    file(REMOVE_RECURSE "${dir}/test_data")
+    file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/test_data" DESTINATION "${dir}")
+  endforeach()
 endif()
-file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/test_data
-     DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
-
-# Also copy to build root for tests run from that directory
-if(EXISTS ${CMAKE_BINARY_DIR}/test_data)
-  file(REMOVE_RECURSE ${CMAKE_BINARY_DIR}/test_data)
-endif()
-file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/test_data
-     DESTINATION ${CMAKE_BINARY_DIR})
 
 # Phase 1: Core infrastructure tests
 sql_unittest(test_material_op
