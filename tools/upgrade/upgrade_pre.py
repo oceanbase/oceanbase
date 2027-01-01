@@ -585,7 +585,6 @@
 ##!/usr/bin/env python
 ## -*- coding: utf-8 -*-
 #
-#from my_error import MyError
 #import sys
 #import mysql.connector
 #from mysql.connector import errorcode
@@ -728,17 +727,7 @@
 #      user = opts.get_opt_user()
 #      password = opts.get_opt_password()
 #      timeout = int(opts.get_opt_timeout())
-#      cmd_module_str = opts.get_opt_module()
-#      module_set = set([])
-#      all_module_set = run_modules.get_all_module_set()
-#      cmd_module_list = cmd_module_str.split(',')
-#      for cmd_module in cmd_module_list:
-#        if run_modules.ALL_MODULE == cmd_module:
-#          module_set = module_set | all_module_set
-#        elif cmd_module in all_module_set:
-#          module_set.add(cmd_module)
-#        else:
-#          raise MyError('invalid module: {0}'.format(cmd_module))
+#      module_set = run_modules.parse_module_set(opts.get_opt_module(), run_modules.POST_MODULES)
 #      logging.info('parameters from cmd: host=\"%s\", port=%s, user=\"%s\", password=\"%s\", timeout=\"%s\", module=\"%s\", log-file=\"%s\"',\
 #          host, port, user, password.replace('"', '\\"'), timeout, module_set, log_filename)
 #      do_upgrade(host, port, user, password, timeout, module_set, upgrade_params)
@@ -758,7 +747,6 @@
 ##!/usr/bin/env python
 ## -*- coding: utf-8 -*-
 #
-#from my_error import MyError
 #import sys
 #import mysql.connector
 #from mysql.connector import errorcode
@@ -890,17 +878,7 @@
 #      user = opts.get_opt_user()
 #      password = opts.get_opt_password()
 #      timeout = int(opts.get_opt_timeout())
-#      cmd_module_str = opts.get_opt_module()
-#      module_set = set([])
-#      all_module_set = run_modules.get_all_module_set()
-#      cmd_module_list = cmd_module_str.split(',')
-#      for cmd_module in cmd_module_list:
-#        if run_modules.ALL_MODULE == cmd_module:
-#          module_set = module_set | all_module_set
-#        elif cmd_module in all_module_set:
-#          module_set.add(cmd_module)
-#        else:
-#          raise MyError('invalid module: {0}'.format(cmd_module))
+#      module_set = run_modules.parse_module_set(opts.get_opt_module(), run_modules.PRE_MODULES)
 #      logging.info('parameters from cmd: host=\"%s\", port=%s, user=\"%s\", password=\"%s\", timeout=\"%s\", module=\"%s\", log-file=\"%s\"',\
 #          host, port, user, password.replace('"', '\\"'), timeout, module_set, log_filename)
 #      do_upgrade(host, port, user, password, timeout, module_set, upgrade_params)
@@ -1324,31 +1302,34 @@
 ##!/usr/bin/env python
 ## -*- coding: utf-8 -*-
 #
+#from my_error import MyError
+#
 #ALL_MODULE = 'all'
 #
-## module for upgrade_pre.py
 #MODULE_BEGIN_UPGRADE          = 'begin_upgrade'
 #MODULE_BEGIN_ROLLING_UPGRADE  = 'begin_rolling_upgrade'
 #MODULE_SPECIAL_ACTION         = 'special_action'
-##MODULE_HEALTH_CHECK          = 'health_check'
-#
-## module for upgrade_post.py
 #MODULE_HEALTH_CHECK           = 'health_check'
 #MODULE_END_ROLLING_UPGRADE    = 'end_rolling_upgrade'
 #MODULE_TENANT_UPRADE          = 'tenant_upgrade'
 #MODULE_END_UPRADE             = 'end_upgrade'
 #MODULE_POST_CHECK             = 'post_check'
 #
-#def get_all_module_set():
-#  import run_modules
-#  module_set = set([])
-#  attrs_from_run_module = dir(run_modules)
-#  for attr in attrs_from_run_module:
-#    if attr.startswith('MODULE_'):
-#      module = getattr(run_modules, attr)
-#      module_set.add(module)
-#  return module_set
+#PRE_MODULES = frozenset([MODULE_BEGIN_UPGRADE, MODULE_BEGIN_ROLLING_UPGRADE,
+#                         MODULE_SPECIAL_ACTION, MODULE_HEALTH_CHECK])
+#POST_MODULES = frozenset([MODULE_HEALTH_CHECK, MODULE_END_ROLLING_UPGRADE,
+#                          MODULE_TENANT_UPRADE, MODULE_END_UPRADE, MODULE_POST_CHECK])
 #
+#def parse_module_set(module_arg, allowed_modules):
+#  module_set = set()
+#  for module in module_arg.split(','):
+#    if module == ALL_MODULE:
+#      module_set.update(allowed_modules)
+#    elif module in allowed_modules:
+#      module_set.add(module)
+#    else:
+#      raise MyError('invalid module: {0}'.format(module))
+#  return module_set
 ####====XXXX======######==== I am a splitter ====######======XXXX====####
 #filename:special_upgrade_action_pre.py
 ##!/usr/bin/env python

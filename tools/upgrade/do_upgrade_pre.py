@@ -1,7 +1,6 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 
-from my_error import MyError
 import sys
 import mysql.connector
 from mysql.connector import errorcode
@@ -133,17 +132,7 @@ def do_upgrade_by_argv(argv):
       user = opts.get_opt_user()
       password = opts.get_opt_password()
       timeout = int(opts.get_opt_timeout())
-      cmd_module_str = opts.get_opt_module()
-      module_set = set([])
-      all_module_set = run_modules.get_all_module_set()
-      cmd_module_list = cmd_module_str.split(',')
-      for cmd_module in cmd_module_list:
-        if run_modules.ALL_MODULE == cmd_module:
-          module_set = module_set | all_module_set
-        elif cmd_module in all_module_set:
-          module_set.add(cmd_module)
-        else:
-          raise MyError('invalid module: {0}'.format(cmd_module))
+      module_set = run_modules.parse_module_set(opts.get_opt_module(), run_modules.PRE_MODULES)
       logging.info('parameters from cmd: host=\"%s\", port=%s, user=\"%s\", password=\"%s\", timeout=\"%s\", module=\"%s\", log-file=\"%s\"',\
           host, port, user, password.replace('"', '\\"'), timeout, module_set, log_filename)
       do_upgrade(host, port, user, password, timeout, module_set, upgrade_params)
