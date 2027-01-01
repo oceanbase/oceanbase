@@ -50,8 +50,7 @@ def check_data_version(cur, query_cur, timeout):
     sql = """select count(*) as cnt from oceanbase.__all_virtual_tenant_parameter_info where name = 'compatible' and value = '{0}' and tenant_id in ({1})""".format(current_data_version, tenant_ids_str)
 
     wait_timeout = actions.set_default_timeout_by_tenant(cur, timeout, 10, 60)
-    times = wait_timeout / 5
-    while times >= 0:
+    for _ in actions.polling_retries(wait_timeout, 5):
       logging.info(sql)
       cur.execute(sql)
       result = cur.fetchall()
@@ -64,11 +63,9 @@ def check_data_version(cur, query_cur, timeout):
       else:
         logging.info("""'compatible' is not sync, value should be {0}, expected_cnt should be {1}, current_cnt is {2}""".format(current_data_version, parameter_count, result[0][0]))
 
-      times -= 1
-      if times == -1:
-        logging.exception("""check compatible:{0} sync timeout""".format(current_data_version))
-        raise MyError("""check compatible:{0} sync timeout""".format(current_data_version))
-      time.sleep(5)
+    else:
+      logging.exception("""check compatible:{0} sync timeout""".format(current_data_version))
+      raise MyError("""check compatible:{0} sync timeout""".format(current_data_version))
 
   # check target_data_version/current_data_version/upgrade_begin_data_version from __all_core_table
   int_current_data_version = actions.get_version(current_data_version)
@@ -89,15 +86,11 @@ def check_root_inspection(cur, query_cur, timeout):
 
   wait_timeout = actions.set_default_timeout_by_tenant(cur, timeout, 10, 600)
 
-  times = wait_timeout / 10
-  while times >= 0 :
+  for _ in actions.polling_retries(wait_timeout, 10):
     (desc, results) = query_cur.exec_query(sql)
     if results[0][0] == 0:
       break
-    time.sleep(10)
-    times -= 1
-
-  if times == -1:
+  else:
     logging.warn('check root inspection failed!')
     raise MyError('check root inspection failed!')
   logging.info('check root inspection success')

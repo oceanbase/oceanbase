@@ -245,6 +245,17 @@ def check_parameter(cur, is_tenant_config, key, value):
     bret = False
   return bret
 
+def polling_retries(timeout, interval):
+  """Poll now and after each sleep, shortening the last sleep to fit the timeout."""
+  remaining = timeout
+  while True:
+    yield (remaining + interval - 1) // interval
+    if remaining == 0:
+      return
+    delay = min(remaining, interval)
+    time.sleep(delay)
+    remaining -= delay
+
 def wait_parameter_sync(cur, is_tenant_config, key, value, timeout, only_sys_tenant = False):
   table_name = "GV$OB_PARAMETERS" if not is_tenant_config else "__all_virtual_tenant_parameter_info"
   extra_sql = " and tenant_id = 1" if is_tenant_config and only_sys_tenant else ""
@@ -262,8 +273,7 @@ def wait_parameter_sync(cur, is_tenant_config, key, value, timeout, only_sys_ten
     query_timeout = set_default_timeout_by_tenant(cur, timeout, 2, 60)
 
   with SetSessionTimeout(cur, query_timeout):
-    times = wait_timeout / 5
-    while times >= 0:
+    for _ in polling_retries(wait_timeout, 5):
       logging.info(sql)
       cur.execute(sql)
       result = cur.fetchall()
@@ -276,11 +286,9 @@ def wait_parameter_sync(cur, is_tenant_config, key, value, timeout, only_sys_ten
       else:
         logging.info("""{0} is not sync, value should be {1}""".format(key, value))
 
-      times -= 1
-      if times == -1:
-        logging.exception("""check {0}:{1} sync timeout""".format(key, value))
-        raise MyError("""check {0}:{1} sync timeout""".format(key, value))
-      time.sleep(5)
+    else:
+      logging.exception("""check {0}:{1} sync timeout""".format(key, value))
+      raise MyError("""check {0}:{1} sync timeout""".format(key, value))
 
 def do_begin_upgrade(cur, timeout):
 

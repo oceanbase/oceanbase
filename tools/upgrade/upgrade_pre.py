@@ -253,6 +253,17 @@
 #    bret = False
 #  return bret
 #
+#def polling_retries(timeout, interval):
+#  """Poll now and after each sleep, shortening the last sleep to fit the timeout."""
+#  remaining = timeout
+#  while True:
+#    yield (remaining + interval - 1) // interval
+#    if remaining == 0:
+#      return
+#    delay = min(remaining, interval)
+#    time.sleep(delay)
+#    remaining -= delay
+#
 #def wait_parameter_sync(cur, is_tenant_config, key, value, timeout, only_sys_tenant = False):
 #  table_name = "GV$OB_PARAMETERS" if not is_tenant_config else "__all_virtual_tenant_parameter_info"
 #  extra_sql = " and tenant_id = 1" if is_tenant_config and only_sys_tenant else ""
@@ -270,8 +281,7 @@
 #    query_timeout = set_default_timeout_by_tenant(cur, timeout, 2, 60)
 #
 #  with SetSessionTimeout(cur, query_timeout):
-#    times = wait_timeout / 5
-#    while times >= 0:
+#    for _ in polling_retries(wait_timeout, 5):
 #      logging.info(sql)
 #      cur.execute(sql)
 #      result = cur.fetchall()
@@ -284,11 +294,9 @@
 #      else:
 #        logging.info("""{0} is not sync, value should be {1}""".format(key, value))
 #
-#      times -= 1
-#      if times == -1:
-#        logging.exception("""check {0}:{1} sync timeout""".format(key, value))
-#        raise MyError("""check {0}:{1} sync timeout""".format(key, value))
-#      time.sleep(5)
+#    else:
+#      logging.exception("""check {0}:{1} sync timeout""".format(key, value))
+#      raise MyError("""check {0}:{1} sync timeout""".format(key, value))
 #
 #def do_begin_upgrade(cur, timeout):
 #
@@ -1608,8 +1616,7 @@
 #  try:
 #    wait_timeout = actions.set_default_timeout_by_tenant(cur, timeout, 100, 3600)
 #
-#    times = wait_timeout / 10
-#    while (times >= 0):
+#    for retries_left in actions.polling_retries(wait_timeout, 10):
 #      sql = """select job_status, rs_svr_ip, rs_svr_port, gmt_create from oceanbase.__all_rootservice_job
 #               where job_type = '{0}' and job_id > {1} order by job_id desc limit 1
 #            """.format(job_name, max_used_job_id)
@@ -1623,7 +1630,7 @@
 #      elif ("INPROGRESS" == results[0][0]):
 #        logging.info("upgrade job is still running")
 #        # check if rs change
-#        if times % 10 == 0:
+#        if retries_left % 10 == 0:
 #          ip = results[0][1]
 #          port = results[0][2]
 #          gmt_create = results[0][3]
@@ -1656,11 +1663,9 @@
 #        logging.warn("invalid job status: {0}".format(results[0][0]))
 #        raise MyError("invalid job status: {0}".format(results[0][0]))
 #
-#      times = times - 1
-#      if times == -1:
-#        logging.warn("""check {0} job timeout""".format(job_name))
-#        raise MyError("""check {0} job timeout""".format(job_name))
-#      time.sleep(10)
+#    else:
+#      logging.warn("""check {0} job timeout""".format(job_name))
+#      raise MyError("""check {0} job timeout""".format(job_name))
 #  except Exception as e:
 #    logging.warn("failed to check upgrade job result")
 #    raise
@@ -4045,8 +4050,7 @@
 #    sql = """select count(*) as cnt from oceanbase.__all_virtual_tenant_parameter_info where name = 'compatible' and value = '{0}' and tenant_id in ({1})""".format(current_data_version, tenant_ids_str)
 #
 #    wait_timeout = actions.set_default_timeout_by_tenant(cur, timeout, 10, 60)
-#    times = wait_timeout / 5
-#    while times >= 0:
+#    for _ in actions.polling_retries(wait_timeout, 5):
 #      logging.info(sql)
 #      cur.execute(sql)
 #      result = cur.fetchall()
@@ -4059,11 +4063,9 @@
 #      else:
 #        logging.info("""'compatible' is not sync, value should be {0}, expected_cnt should be {1}, current_cnt is {2}""".format(current_data_version, parameter_count, result[0][0]))
 #
-#      times -= 1
-#      if times == -1:
-#        logging.exception("""check compatible:{0} sync timeout""".format(current_data_version))
-#        raise MyError("""check compatible:{0} sync timeout""".format(current_data_version))
-#      time.sleep(5)
+#    else:
+#      logging.exception("""check compatible:{0} sync timeout""".format(current_data_version))
+#      raise MyError("""check compatible:{0} sync timeout""".format(current_data_version))
 #
 #  # check target_data_version/current_data_version/upgrade_begin_data_version from __all_core_table
 #  int_current_data_version = actions.get_version(current_data_version)
@@ -4084,15 +4086,11 @@
 #
 #  wait_timeout = actions.set_default_timeout_by_tenant(cur, timeout, 10, 600)
 #
-#  times = wait_timeout / 10
-#  while times >= 0 :
+#  for _ in actions.polling_retries(wait_timeout, 10):
 #    (desc, results) = query_cur.exec_query(sql)
 #    if results[0][0] == 0:
 #      break
-#    time.sleep(10)
-#    times -= 1
-#
-#  if times == -1:
+#  else:
 #    logging.warn('check root inspection failed!')
 #    raise MyError('check root inspection failed!')
 #  logging.info('check root inspection success')
