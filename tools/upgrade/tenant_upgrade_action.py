@@ -180,8 +180,7 @@ def check_upgrade_job_result(cur, job_name, timeout, max_used_job_id):
   try:
     wait_timeout = actions.set_default_timeout_by_tenant(cur, timeout, 100, 3600)
 
-    times = wait_timeout / 10
-    while (times >= 0):
+    for retries_left in actions.polling_retries(wait_timeout, 10):
       sql = """select job_status, rs_svr_ip, rs_svr_port, gmt_create from oceanbase.__all_rootservice_job
                where job_type = '{0}' and job_id > {1} order by job_id desc limit 1
             """.format(job_name, max_used_job_id)
@@ -195,7 +194,7 @@ def check_upgrade_job_result(cur, job_name, timeout, max_used_job_id):
       elif ("INPROGRESS" == results[0][0]):
         logging.info("upgrade job is still running")
         # check if rs change
-        if times % 10 == 0:
+        if retries_left % 10 == 0:
           ip = results[0][1]
           port = results[0][2]
           gmt_create = results[0][3]
@@ -228,11 +227,9 @@ def check_upgrade_job_result(cur, job_name, timeout, max_used_job_id):
         logging.warn("invalid job status: {0}".format(results[0][0]))
         raise MyError("invalid job status: {0}".format(results[0][0]))
 
-      times = times - 1
-      if times == -1:
-        logging.warn("""check {0} job timeout""".format(job_name))
-        raise MyError("""check {0} job timeout""".format(job_name))
-      time.sleep(10)
+    else:
+      logging.warn("""check {0} job timeout""".format(job_name))
+      raise MyError("""check {0} job timeout""".format(job_name))
   except Exception as e:
     logging.warn("failed to check upgrade job result")
     raise
