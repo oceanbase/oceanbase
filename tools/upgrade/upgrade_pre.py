@@ -3562,7 +3562,7 @@
 #  max_vbitmap_cnt = max(vbitmap_cnts) if vbitmap_cnts else 0
 #  return max_incr_cnt / 250.0 + max_vbitmap_cnt / 250.0 + max_snap_cnt / 300000.0
 #
-#def check_tenant_hnsw_index_loaded(tenant_id, tablets, incr_history, tenant_ls_replica_count):
+#def check_tenant_hnsw_index_loaded(tenant_id, tablets, incr_history, tenant_ls_replica_count, current_round):
 #  # snap_cnt放宽条件
 #  SNAP_MAX_PER_TABLET = 100000       # 不一致快照索引单个tablet不超过10W向量
 #  SNAP_MAX_TABLETS = 30              # 不一致快照索引tablet数量低于30个
@@ -3682,21 +3682,24 @@
 #        continue
 #
 #    # 不一致则检查放宽条件：
-#    # 初始化历史记录
-#    if tablet_id not in incr_history[tenant_id]:
-#      incr_history[tenant_id][tablet_id] = {
+#    # 采样中断后，不能沿用之前的连续轮次
+#    history = incr_history[tenant_id].get(tablet_id)
+#    if history is None or history['last_round'] != current_round - 1:
+#      history = {
 #        'incr_cnts_history': [],  # 记录每轮所有副本的incr_cnt值
 #        'diff_history': [],        # 记录每轮的差距
 #        'vbitmap_history': []      # 记录每轮所有副本的vbitmap_cnt值
 #      }
-#
-#    history = incr_history[tenant_id][tablet_id]
+#      incr_history[tenant_id][tablet_id] = history
+#    history['last_round'] = current_round
 #
 #    # 添加当前轮次的数据，只保留最近3轮数据
 #    history['incr_cnts_history'].append(tuple(incr_cnts))
 #    history['diff_history'].append(incr_diff)
 #    if has_vbitmap:
 #      history['vbitmap_history'].append(tuple(vbitmap_cnts))
+#    else:
+#      history['vbitmap_history'] = []
 #
 #    if len(history['incr_cnts_history']) > 3:
 #      history['incr_cnts_history'] = history['incr_cnts_history'][-3:]
@@ -3712,7 +3715,7 @@
 #      not_expanding = d2 <= d1 + INCR_MAX_EXPANSION and d3 <= d2 + INCR_MAX_EXPANSION
 #
 #      # incr条件: 差距 < 阈值 且增量不再快速扩大
-#      incr_condition = d3 < INCR_DIFF_THRESHOLD2 and not_expanding
+#      incr_condition = max(recent_diffs) < INCR_DIFF_THRESHOLD2 and not_expanding
 #      # bitmap条件: 每轮内所有副本的vbitmap_cnt都相等 >= 6轮 且增量不再快速扩大
 #      bitmap_condition = False
 #      if has_vbitmap and max_vbitmap > 0 and len(history['vbitmap_history']) >= 6 and not_expanding:
@@ -3885,7 +3888,7 @@
 #      return 'retry', {}
 #
 #    loaded, pending_list, max_wait_seconds = check_tenant_hnsw_index_loaded(
-#        tenant_id, tablets, incr_history, tenant_ls_counts)
+#        tenant_id, tablets, incr_history, tenant_ls_counts, current_round)
 #
 #    # 统计该租户的副本数分布（用于日志）
 #    unique_counts = set(tenant_ls_counts.values())
